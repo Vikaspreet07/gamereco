@@ -1,64 +1,81 @@
-# gamereco — Security Architecture & Assessment Report
+# gamereco — Comprehensive Defensive Security Review
 
-**Baseline:** OWASP ASVS Level 2 (with selected Level 3 controls)  
-**Assessment Date:** 2026-12-25  
-**Scope:** Frontend (`src/`), Backend API (`server/`), Data Storage (`server/db.js`), Deployment (`vercel.json`, `api/index.js`, `.github/workflows/security.yml`)
-
----
-
-## 1. Executive Summary
-
-A full-stack security review and hardening pass was performed on **gamereco** while preserving its existing UI, design, and features. Dependency auditing (`npm audit`) reported **0 known vulnerabilities** across all production and development dependencies.
-
-### Security Controls: Before vs. After
-
-| Domain | Before | After |
-| --- | --- | --- |
-| **Session Lifecycle** | Non-expiring session tokens; no logout-all | 7-day max lifetime, 24h idle timeout, `POST /api/auth/logout-all` revocation |
-| **Password & Lockout** | `bcryptjs` cost 10; no account lockout | `bcryptjs` cost 12; 5-attempt account lockout (5 min); SHA-256 hashed 15-min reset tokens |
-| **MFA (TOTP)** | Not implemented | RFC 6238 TOTP (`sha1`, 6-digit, 30s) setup, enable, disable, and login enforcement |
-| **RBAC & Admin** | No role separation | `role` (`user` / `admin`) + `requireRole('admin')` requiring MFA verification |
-| **CSRF Protection** | Cookie auth without CSRF check | Double-submit `gamereco_csrf` cookie + `X-CSRF-Token` header on state-changing routes |
-| **CORS & Headers** | No CORS policy; no CSP | Origin allowlist CORS; strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `HSTS` |
-| **Input Validation** | Unbounded strings; unvalidated `appId` & image URLs | Strict `appId` regex (`/^\d{1,10}$/`), `http(s):` URL validation, clamped string/number bounds |
-| **Rate Limiting** | Auth routes only | Endpoint-specific limiters (`auth`: 15/15m, `ai`: 30/10m, `api`: 120/1m) |
-| **Data & Logging** | Direct JSON write; no security event log | Atomic temp-file + rename writes (`0o600`), redacted JSONL security log (`data/security.log`) |
-| **Verification** | Manual smoke checks only | Automated `node:test` security regression suite + GitHub Actions CI workflow |
+**Baseline:** OWASP Top 10 & OWASP ASVS Level 2 (with selected Level 3 controls)  
+**Review Date:** 2026-12-25  
+**Scope:** Frontend (`src/`), Backend (`server/`), Email OTP (`server/mailer.js`), Data Layer (`server/db.js`), Deployment (`vercel.json`, `api/index.js`, `.github/workflows/security.yml`), Dependencies (`package.json`)
 
 ---
 
-## 2. Findings by Priority
+## 1. Review Coverage (15 Security Areas)
 
-### Critical
-- **Missing CSRF Protection on Cookie-Authenticated Mutations (Resolved):** State-changing endpoints (`POST`, `PATCH`, `DELETE`) accepted `gamereco_session` cookies without verifying request origin/token. Fixed via double-submit CSRF validation (`csrfProtection`) and client `X-CSRF-Token` header injection.
-
-### High
-- **Unbounded Session Lifetime & No Bulk Revocation (Resolved):** Sessions never expired. Fixed with 7-day absolute expiry, 24-hour sliding idle timeout, and `/api/auth/logout-all`.
-- **Missing MFA & Admin Access Controls (Resolved):** Added RFC 6238 TOTP MFA and `requireRole('admin')` enforcing both `admin` role and `mfaVerified` session state.
-- **Unvalidated Image URLs & `appId` Parameter (Resolved):** Added `isValidHttpUrl` (blocking `javascript:`/`data:` URIs) and strict numeric `appId` validation (`/^\d{1,10}$/`) to prevent XSS URIs and upstream path injection.
-
-### Medium
-- **Missing Content Security Policy & Restrictive CORS (Resolved):** Added `Content-Security-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, and explicit CORS allowlist.
-- **Missing Rate Limiting on AI & General API Routes (Resolved):** Added sliding-window rate limiters for `/api/ai/chat` and `/api/*`.
-- **Non-Atomic JSON Persistence & Missing Security Audit Log (Resolved):** Implemented atomic file writes (`0o600`) and `logSecurityEvent` with automatic secret/token redaction.
-
-### Low
-- **Password Minimum Length & Error Handling (Resolved):** Increased minimum signup password length to 6 characters and added a global Express error handler so stack traces are never returned to clients.
-
----
-
-## 3. Verification & Test Results
-
-- **`npm run test:security`:** 5 / 5 security regression tests passed (headers/CSP, input validation, CSRF enforcement, IDOR & RBAC, MFA & `logout-all`).
-- **`npm run build`:** Vite production bundle built cleanly (`dist/`).
-- **`npm audit`:** 0 vulnerabilities found.
+| # | Area | Status | Evidence / Notes |
+| --- | --- | --- | --- |
+| 1 | Authentication & authorization | Hardened | Email OTP signup, 5-attempt lockout, `requireAuth`, owner checks on all journeys |
+| 2 | Password storage & session management | Hardened | `bcryptjs` cost 12; `HttpOnly`/`SameSite=Lax`/`Secure` cookies; 7d max / 24h idle expiry; `/api/auth/logout-all`; no `localStorage` token storage |
+| 3 | SQL injection prevention | N/A (No SQL) | Uses JSON file persistence (`server/db.js`), no SQL queries constructed |
+| 4 | Cross-site scripting (XSS) prevention | Hardened | React JSX escaping; `isValidHttpUrl` blocks `javascript:`/`data:` image URLs; strict CSP; `escapeHtml` in email templates |
+| 5 | Cross-site request forgery (CSRF) protection | Hardened | Double-submit `gamereco_csrf` cookie + `X-CSRF-Token` header on cookie-authenticated mutations |
+| 6 | API security & access permissions | Hardened | Rate limiters (`auth`, `ai`, `api`), `512kb` JSON limit, strict `appId` regex |
+| 7 | Exposed API keys, secrets & env vars | Verified Clean | No hardcoded secrets or keys in `src/` or `server/`; SMTP uses `process.env` |
+| 8 | Input validation & file upload security | Hardened | `clampString` bounds, URL protocol checks, no file upload endpoints exposed |
+| 9 | Database security & access rules | Hardened (Local) | Atomic `.tmp` + `renameSync` writes, `0o600` file mode, automatic expired-record pruning; **see Remaining Risks for production DB** |
+| 10 | HTTP security headers & CORS configuration | Hardened | `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `HSTS`, CORS origin allowlist |
+| 11 | Outdated dependencies & advisories | Verified Clean | `npm audit` reported **0 vulnerabilities** (`critical: 0, high: 0, moderate: 0, low: 0`) |
+| 12 | Rate limiting & brute-force protection | Hardened | Sliding-window IP rate limiters + 5-attempt account lockout |
+| 13 | Admin panel & user role permissions | Hardened | RBAC (`requireRole('admin')`) + MFA requirement on `/api/admin/security-events` |
+| 14 | Sensitive data exposure & error handling | Hardened | `sanitizeUser` omits hashes/secrets; `security.js` redacts logs; global error handler hides stack traces |
+| 15 | OWASP Top 10 best practices | Applied | Controls mapped across A01–A10 |
 
 ---
 
-## 4. Remaining Risks & Production Readiness
+## 2. Detailed Findings & Fixes
 
-1. **JSON File Persistence vs. Managed Database:** `data/db.json` (and `/tmp/gamereco-data/db.json` on Vercel) is suitable for single-instance/prototype deployments; serverless cold starts on Vercel clear `/tmp`. For multi-instance production scale, migrate `server/db.js` to managed PostgreSQL with least-privilege DB roles.
-2. **Email Delivery for Password Reset:** `/api/auth/password-reset/request` generates and stores SHA-256-hashed 15-minute reset tokens; integrate a transactional email provider (e.g., Resend/Postmark) to deliver reset links in production.
-3. **In-Memory Rate Limiting:** Move `createRateLimiter` state to Redis when scaling horizontally across multiple server instances.
+### Finding 1: HTML Injection in Verification Email Template (FIXED)
+- **Severity:** High
+- **Affected File:** `server/mailer.js` (lines 88–94)
+- **Simple Explanation:** The user's `name` during signup was placed directly inside the HTML email body without escaping `<` or `>`. Someone could type HTML tags in their name and make the verification email look like it came with malicious links.
+- **Potential Impact:** Phishing or HTML/CSS injection inside official verification emails.
+- **Fix Implemented:** Added `escapeHtml(name)` in `server/mailer.js` before inserting `safeName` into the HTML email template.
 
-**Note:** No system can claim 100% security. With the implemented OWASP ASVS Level 2/3 controls and automated CI checks, **gamereco** is substantially hardened for production deployment once managed DB persistence and email delivery are connected.
+### Finding 2: Session Token Stored in Browser `localStorage` (FIXED)
+- **Severity:** Medium
+- **Affected File:** `src/api.js` (lines 1–15)
+- **Simple Explanation:** Even though the server set a secure `HttpOnly` cookie, the frontend also saved a copy of the session token in `localStorage`, which JavaScript can read.
+- **Potential Impact:** If an XSS bug ever occurred, a script could read the token from `localStorage`.
+- **Fix Implemented:** Removed `localStorage` token persistence in `src/api.js` and cleared any legacy `gamereco_token` key, relying solely on `HttpOnly` cookies + `X-CSRF-Token`.
+
+### Finding 3: Outbound `fetch()` Calls Lacked Request Timeouts (FIXED)
+- **Severity:** Medium
+- **Affected File:** `server/index.js` (lines 550, 586, 800)
+- **Simple Explanation:** Requests from the server to Steam's API had no timeout. If Steam hung or responded slowly, repeated searches could tie up server connections.
+- **Potential Impact:** Resource exhaustion / slowloris-style denial of service.
+- **Fix Implemented:** Added `signal: AbortSignal.timeout(5000)` to all outbound `fetch()` calls in `server/index.js`.
+
+### Finding 4: Expired OTPs, Reset Tokens, and Sessions Not Automatically Pruned (FIXED)
+- **Severity:** Low
+- **Affected File:** `server/db.js` (lines 168–185)
+- **Simple Explanation:** Expired OTPs and sessions were only cleaned up when someone tried to use that exact entry again, allowing expired records to accumulate in `db.json`.
+- **Potential Impact:** Unbounded growth of `db.json` under automated signup/reset traffic.
+- **Fix Implemented:** Added `pruneExpiredRecords(db)` inside `writeDb()` in `server/db.js`.
+
+### Finding 5: Previously Remediated Baseline Gaps (FIXED Earlier)
+- **CSRF Protection (`server/security.js`, `src/api.js`):** Double-submit `gamereco_csrf` + `X-CSRF-Token` on cookie-authenticated mutations.
+- **Real Email OTP & Fake Account Removal (`server/mailer.js`, `server/db.js`, `src/components/AuthModal.jsx`):** Removed `demo-user` / `demo@gamereco.app`; added DNS MX + disposable-domain checks and 6-digit email OTP verification; minimum 6-char password.
+- **CSP, CORS, Headers, Rate Limiting, MFA & RBAC (`server/security.js`, `server/index.js`):** Implemented and verified via automated tests.
+
+---
+
+## 3. Unresolved Risks & What Could Not Be Verified
+
+1. **Account Enumeration on Signup (`409 Conflict`):** `POST /api/auth/signup` (`server/index.js`) still returns `409 An account with this email already exists` for already-registered emails (kept for clear user UX; can be masked if strict anti-enumeration is required).
+2. **Live SMTP Email Delivery:** Real SMTP delivery (`nodemailer`) could not be tested live here because `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` environment variables are not set in this local workspace. (OTP hashing, verification, expiry, and fake-domain rejection were verified in `tests/security.test.js`.)
+3. **JSON Persistence in Serverless Environments:** `data/db.json` (and `/tmp/gamereco-data/db.json` on Vercel) is ephemeral on serverless cold starts and single-instance only. Migrate to managed PostgreSQL with parameterized queries before scaling to multi-instance production.
+4. **Live Production Infrastructure:** Live Render/Vercel TLS, DNS, WAF, and DDoS rules were not directly tested from this local environment.
+
+---
+
+## 4. Verification Results
+
+- `npm run test:security`: **6 / 6 passed**
+- `npm run build`: **Passed** (`vite build`)
+- `npm audit`: **0 vulnerabilities**

@@ -165,7 +165,29 @@ export function readDb() {
   return parsed;
 }
 
+function pruneExpiredRecords(db) {
+  const now = Date.now();
+  if (db.pendingOtps) {
+    for (const [email, rec] of Object.entries(db.pendingOtps)) {
+      if (!rec || now > rec.expiresAt) delete db.pendingOtps[email];
+    }
+  }
+  if (db.resetTokens) {
+    for (const [tok, rec] of Object.entries(db.resetTokens)) {
+      if (!rec || now > rec.expiresAt) delete db.resetTokens[tok];
+    }
+  }
+  if (db.sessions) {
+    for (const [tok, sess] of Object.entries(db.sessions)) {
+      if (sess && typeof sess === 'object' && now > sess.expiresAt) {
+        delete db.sessions[tok];
+      }
+    }
+  }
+}
+
 export function writeDb(db) {
+  pruneExpiredRecords(db);
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }

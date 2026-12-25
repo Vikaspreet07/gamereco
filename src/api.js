@@ -1,14 +1,19 @@
-const TOKEN_KEY = 'gamereco_token';
-
+// Browser sessions use HttpOnly cookies (gamereco_session) + X-CSRF-Token;
+// avoid storing session tokens in localStorage where scripts could read them.
 export function getStoredToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    localStorage.removeItem('gamereco_token');
+  } catch {
+    // ignore storage errors
+  }
+  return null;
 }
 
-export function setStoredToken(token) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+export function setStoredToken() {
+  try {
+    localStorage.removeItem('gamereco_token');
+  } catch {
+    // ignore storage errors
   }
 }
 

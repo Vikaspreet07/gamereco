@@ -621,7 +621,7 @@ async function fetchSteamAppDetails(appId) {
   if (!/^\d{1,10}$/.test(cleanId)) return null;
 
   const url = `https://store.steampowered.com/api/appdetails?appids=${cleanId}&l=english`;
-  const resp = await fetch(url);
+  const resp = await fetch(url, { signal: AbortSignal.timeout(5000) });
   if (!resp.ok) return null;
   const json = await resp.json();
   const entry = json?.[cleanId];
@@ -659,7 +659,7 @@ app.get('/api/games/search', async (req, res) => {
   }
   try {
     const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`;
-    const resp = await fetch(searchUrl);
+    const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) throw new Error('Steam search failed');
     const data = await resp.json();
     const items = (data.items || []).slice(0, 8);
@@ -918,7 +918,7 @@ app.post('/api/ai/chat', aiRateLimit, async (req, res) => {
   if (queryTerm.length >= 2) {
     try {
       const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(queryTerm)}&l=english&cc=US`;
-      const resp = await fetch(searchUrl);
+      const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
       if (resp.ok) {
         const data = await resp.json();
         const items = (data.items || []).slice(0, 3);

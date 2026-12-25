@@ -52,6 +52,15 @@ export async function validateRealEmail(email) {
   return { valid: true, email: normalized };
 }
 
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Sends a 6-digit verification OTP to the user's real email via SMTP (nodemailer).
  */
@@ -80,6 +89,7 @@ export async function sendOtpEmail({ toEmail, name, otpCode }) {
     },
   });
 
+  const safeName = escapeHtml(name);
   const fromAddress = SMTP_FROM || `gamereco <${SMTP_USER}>`;
   await transporter.sendMail({
     from: fromAddress,
@@ -89,7 +99,7 @@ export async function sendOtpEmail({ toEmail, name, otpCode }) {
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #F2F0EC; border-radius: 16px; color: #141414;">
         <h2 style="margin: 0 0 12px;">Verify your gamereco account</h2>
-        <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">Hi ${name}, enter this 6-digit code to activate your account:</p>
+        <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">Hi ${safeName}, enter this 6-digit code to activate your account:</p>
         <div style="background: #141414; color: #E5A035; font-size: 28px; font-weight: bold; letter-spacing: 6px; text-align: center; padding: 16px; border-radius: 12px;">
           ${otpCode}
         </div>
