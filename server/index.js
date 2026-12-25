@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const app = express();
-const PORT = 3001;
+const PORT = process.env.PORT || 3001;
 
 app.use(express.json({ limit: '2mb' }));
 
@@ -523,6 +523,11 @@ app.post('/api/ai/chat', async (req, res) => {
 });
 
 app.use(express.static(DIST_DIR));
+
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api')) return next();
+  res.sendFile(path.join(DIST_DIR, 'index.html'));
+});
 
 if (!process.env.VERCEL) {
   app.listen(PORT, () => {
