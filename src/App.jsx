@@ -26,6 +26,7 @@ import WelcomeView from './components/WelcomeView';
 import LibraryView from './components/LibraryView';
 import SagasView from './components/SagasView';
 import ProfileModal from './components/ProfileModal';
+import GamerCharacter from './components/GamerCharacter';
 import AiAssistant from './components/AiAssistant';
 
 const STATUS_ICON = {
@@ -65,6 +66,14 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailJourney, setDetailJourney] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [outfitId, setOutfitId] = useState(
+    () => localStorage.getItem('gamereco_character_outfit') || 'starter-hoodie'
+  );
+
+  function handleChangeOutfit(nextId) {
+    setOutfitId(nextId);
+    localStorage.setItem('gamereco_character_outfit', nextId);
+  }
 
   const rankInfo = useMemo(() => computeGamerRank(journeys), [journeys]);
 
@@ -353,12 +362,12 @@ export default function App() {
                   type="button"
                   onClick={() => setShowProfileModal(true)}
                   className="flex items-center gap-2 pr-1.5 rounded-full hover:opacity-85 transition cursor-pointer"
-                  title={`Rank ${rankInfo.current.rank} (${rankInfo.current.label}) — Click to view Gamer Profile`}
+                  title={`Rank ${rankInfo.current.rank} (${rankInfo.current.label}) — Click to customize Character & Clothes`}
                 >
-                  <img
-                    src={rankInfo.current.photo}
-                    alt={rankInfo.current.gameTitle}
-                    className={`w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414] ${rankInfo.current.auraClass}`}
+                  <GamerCharacter
+                    outfitId={outfitId}
+                    rank={rankInfo.current}
+                    size="sm"
                   />
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${rankInfo.current.badgeClass}`}>
                     {rankInfo.current.rank}
@@ -665,6 +674,8 @@ export default function App() {
           theme={theme}
           user={user}
           journeys={journeys}
+          outfitId={outfitId}
+          onChangeOutfit={handleChangeOutfit}
           onClose={() => setShowProfileModal(false)}
         />
       )}

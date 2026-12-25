@@ -1,8 +1,16 @@
 import React from 'react';
-import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2 } from 'lucide-react';
+import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt } from 'lucide-react';
 import { RANK_TIERS, computeGamerRank, isDifficultGame } from '../utils/gamerRank';
+import GamerCharacter, { CHARACTER_OUTFITS } from './GamerCharacter';
 
-export default function ProfileModal({ theme = 'light', user, journeys, onClose }) {
+export default function ProfileModal({
+  theme = 'light',
+  user,
+  journeys,
+  outfitId,
+  onChangeOutfit,
+  onClose,
+}) {
   const isNight = theme === 'night';
   const rankInfo = computeGamerRank(journeys);
   const { current, next, score, difficultCount, completedCount, totalHours, progressPct, currentIdx } =
@@ -38,13 +46,9 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
           <div className="absolute bottom-5 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 text-white">
             <div className="flex items-center gap-4">
               <div className="relative">
-                <img
-                  src={current.photo}
-                  alt={user.name}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[#E5A035] shadow-xl ${current.auraClass}`}
-                />
+                <GamerCharacter outfitId={outfitId} rank={current} size="lg" />
                 <span
-                  className={`absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full text-xs font-black shadow-md ${current.badgeClass}`}
+                  className={`absolute -bottom-1 -right-1 px-2.5 py-0.5 rounded-full text-xs font-black shadow-md ${current.badgeClass}`}
                 >
                   {current.rank}
                 </span>
@@ -149,6 +153,47 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
               </div>
             </div>
           )}
+
+          {/* Character Clothing Inventory */}
+          <div>
+            <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 mb-3 flex items-center gap-1.5">
+              <Shirt className="w-3.5 h-3.5 text-[#E5A035]" />
+              <span>Character Wardrobe Inventory (Change Clothes)</span>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+              {CHARACTER_OUTFITS.map((item) => {
+                const unlocked = item.minRankIdx <= currentIdx;
+                const equipped = outfitId === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => unlocked && onChangeOutfit(item.id)}
+                    className={`p-2.5 rounded-2xl border text-center flex flex-col items-center gap-2 transition ${
+                      equipped
+                        ? 'border-[#E5A035] ring-2 ring-[#E5A035]/40 bg-[#E5A035]/10 cursor-pointer'
+                        : unlocked
+                        ? isNight
+                          ? 'border-white/15 bg-white/5 hover:border-white/35 cursor-pointer'
+                          : 'border-black/10 bg-white hover:border-black/30 cursor-pointer'
+                        : isNight
+                        ? 'border-white/8 bg-white/3 opacity-45 cursor-not-allowed'
+                        : 'border-black/5 bg-white/50 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <GamerCharacter outfitId={item.id} rank={current} size="md" />
+                    <div>
+                      <div className="text-[11px] font-bold leading-tight">{item.name}</div>
+                      <div className="text-[10px] font-semibold text-[#E5A035] mt-0.5">
+                        {equipped ? 'Equipped' : unlocked ? 'Equip' : `Rank ${item.minRank}`}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* Full Rank Evolution Ladder (F -> SSS) */}
           <div>
