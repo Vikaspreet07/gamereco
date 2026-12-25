@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Gamepad2,
   Plus,
@@ -26,6 +26,7 @@ import WelcomeView from './components/WelcomeView';
 import LibraryView from './components/LibraryView';
 import SagasView from './components/SagasView';
 import ProfileModal from './components/ProfileModal';
+import RankUpOverlay from './components/RankUpOverlay';
 import GamerCharacter from './components/GamerCharacter';
 import AiAssistant from './components/AiAssistant';
 
@@ -66,6 +67,8 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailJourney, setDetailJourney] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [rankUpEvent, setRankUpEvent] = useState(null);
+  const prevRankRef = useRef({ userId: null, rankIdx: null });
   const [outfitId, setOutfitId] = useState(
     () => localStorage.getItem('gamereco_character_outfit') || 'rank-video'
   );
@@ -84,6 +87,21 @@ export default function App() {
   }
 
   const rankInfo = useMemo(() => computeGamerRank(journeys), [journeys]);
+
+  useEffect(() => {
+    if (!user || loading) {
+      prevRankRef.current = { userId: null, rankIdx: null };
+      return;
+    }
+    const prev = prevRankRef.current;
+    if (prev.userId === user.id && prev.rankIdx !== null && rankInfo.currentIdx > prev.rankIdx) {
+      setRankUpEvent({
+        fromRank: { rank: ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'][prev.rankIdx] },
+        toRank: rankInfo.current,
+      });
+    }
+    prevRankRef.current = { userId: user.id, rankIdx: rankInfo.currentIdx };
+  }, [user, loading, rankInfo]);
 
   async function loadSessionAndJourneys() {
     setLoading(true);
@@ -686,7 +704,19 @@ export default function App() {
           onChangeOutfit={handleChangeOutfit}
           characterName={characterName}
           onChangeCharacterName={handleChangeCharacterName}
+          onPreviewRankUp={() => {
+            setShowProfileModal(false);
+            setRankUpEvent({ fromRank: null, toRank: rankInfo.current });
+          }}
           onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {rankUpEvent && (
+        <RankUpOverlay
+          fromRank={rankUpEvent.fromRank}
+          toRank={rankUpEvent.toRank}
+          onClose={() => setRankUpEvent(null)}
         />
       )}
 

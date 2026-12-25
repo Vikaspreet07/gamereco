@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt } from 'lucide-react';
+import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt, Play } from 'lucide-react';
 import { RANK_TIERS, computeGamerRank, isDifficultGame } from '../utils/gamerRank';
 import GamerCharacter, { CHARACTER_OUTFITS } from './GamerCharacter';
 
@@ -11,6 +11,7 @@ export default function ProfileModal({
   onChangeOutfit,
   characterName,
   onChangeCharacterName,
+  onPreviewRankUp,
   onClose,
 }) {
   const isNight = theme === 'night';
@@ -83,11 +84,21 @@ export default function ProfileModal({
               </div>
             </div>
 
-            <div className="text-left sm:text-right">
+            <div className="text-left sm:text-right flex flex-col sm:items-end gap-1.5">
               <div className="text-2xl font-black text-[#E5A035] leading-none">{score} PTS</div>
-              <div className="text-[11px] text-white/70 mt-1">
+              <div className="text-[11px] text-white/70">
                 {next ? `${next.minScore - score} pts to Rank ${next.rank}` : 'MAX DEVIL RANK'}
               </div>
+              {onPreviewRankUp && (
+                <button
+                  type="button"
+                  onClick={onPreviewRankUp}
+                  className="px-3 py-1 rounded-full bg-white/15 hover:bg-[#E5A035] hover:text-[#141414] text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Play Rank-Up Animation</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
