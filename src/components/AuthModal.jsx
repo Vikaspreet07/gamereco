@@ -148,10 +148,10 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
               <input
                 type="password"
                 required
-                minLength={4}
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 4 characters"
+                placeholder="At least 6 characters"
                 className="w-full px-4 py-3 rounded-2xl bg-white border border-black/8 text-sm focus:outline-none focus:ring-2 focus:ring-[#E5A035]"
               />
             </div>
