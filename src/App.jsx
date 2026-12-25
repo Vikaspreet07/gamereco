@@ -181,9 +181,11 @@ export default function App() {
             }`}
             title="gamereco Welcome"
           >
-            <div className="w-6 h-6 rounded-lg bg-[#141414] text-white flex items-center justify-center">
-              <Gamepad2 className="w-3.5 h-3.5 text-[#E5A035]" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="gamereco logo"
+              className="w-6 h-6 rounded-lg object-cover bg-[#0F1C2E]"
+            />
             <span className="text-xs sm:text-sm font-extrabold tracking-tight">gamereco</span>
           </button>
         </div>

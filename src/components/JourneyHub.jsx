@@ -60,8 +60,8 @@ export default function JourneyHub({ theme = 'light', journeys, onSelectJourney,
             <div className={`absolute w-32 h-32 rounded-full border border-dashed ${isNight ? 'border-white/15' : 'border-[#D8D3C8]'}`} />
 
             {/* Center Dark Shield Card */}
-            <div className={`relative z-10 w-20 h-20 rounded-3xl shadow-xl flex items-center justify-center ${isNight ? 'bg-[#E5A035] text-[#141414]' : 'bg-[#141414] text-white'}`}>
-              <Gamepad2 className={`w-8 h-8 ${isNight ? 'text-[#141414]' : 'text-[#E5A035]'}`} />
+            <div className={`relative z-10 w-20 h-20 rounded-3xl shadow-xl overflow-hidden flex items-center justify-center ${isNight ? 'bg-[#0F1C2E] border border-white/15' : 'bg-[#0F1C2E]'}`}>
+              <img src="/logo.png" alt="gamereco logo" className="w-14 h-14 object-contain" />
             </div>
 
             {/* 8 Floating White Cards */}

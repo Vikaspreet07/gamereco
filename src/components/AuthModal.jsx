@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Gamepad2, ArrowRight, MailCheck, ArrowLeft, RotateCw } from 'lucide-react';
+import { X, ArrowRight, MailCheck, ArrowLeft, RotateCw } from 'lucide-react';
 import { api, setStoredToken } from '../api';
 
 export default function AuthModal({ initialMode = 'login', onClose, onSuccess }) {
@@ -76,9 +76,11 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         {/* Top Notch Accent */}
         <div className="flex justify-center">
           <div className="bg-white px-6 py-2 rounded-b-2xl shadow-sm flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-[#141414] text-white flex items-center justify-center">
-              <Gamepad2 className="w-3.5 h-3.5 text-[#E5A035]" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="gamereco logo"
+              className="w-6 h-6 rounded-lg object-cover bg-[#0F1C2E]"
+            />
             <span className="text-xs font-bold tracking-tight">gamereco</span>
           </div>
         </div>
