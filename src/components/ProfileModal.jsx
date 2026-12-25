@@ -19,6 +19,9 @@ export default function ProfileModal({
   const { current, next, score, difficultCount, completedCount, totalHours, progressPct, currentIdx } =
     rankInfo;
   const difficultGames = journeys.filter(isDifficultGame);
+  const displayCharacterName = characterName?.trim() || current.auraName;
+  const equippedOutfit = CHARACTER_OUTFITS.find((o) => o.id === outfitId);
+  const bannerVideo = equippedOutfit?.video || current.video;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6">
@@ -29,27 +32,27 @@ export default function ProfileModal({
             : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
         }`}
       >
-        {/* Top Hero Banner with Current Rank Character Animation Video */}
-        <div className="relative h-52 sm:h-56 bg-[#141414] shrink-0">
-          {current.video ? (
+        {/* Top Hero Banner with Full-Body Rank Character Animation Video */}
+        <div className="relative h-64 sm:h-72 bg-[#0B0E14] shrink-0 overflow-hidden">
+          {bannerVideo ? (
             <video
-              key={current.video}
-              src={current.video}
+              key={bannerVideo}
+              src={bannerVideo}
               autoPlay
               loop
               muted
               playsInline
               poster={current.photo}
-              className="w-full h-full object-cover opacity-85"
+              className="w-full h-full object-contain bg-[#0B0E14]"
             />
           ) : (
             <img
               src={current.photo}
               alt={current.gameTitle}
-              className="w-full h-full object-cover opacity-80"
+              className="w-full h-full object-contain bg-[#0B0E14]"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/25 pointer-events-none" />
 
           <button
             type="button"
@@ -72,14 +75,14 @@ export default function ProfileModal({
 
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[#E5A035]">
-                  Rank {current.rank} • {current.label}
+                  Rank {current.rank} • {current.auraName}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none mt-1">
-                  {characterName?.trim() || user.name}
+                  {displayCharacterName}
                 </h2>
                 <p className="text-xs text-white/75 mt-1">
-                  Player: <b>{user.name}</b> • Emblem: <b>{current.gameTitle}</b> • Aura:{' '}
-                  <span className="font-semibold text-[#E5A035]">{current.auraEffect}</span>
+                  Player: <b>{user.name}</b> • Character: <b>{current.auraName}</b> • Emblem:{' '}
+                  <b>{current.gameTitle}</b>
                 </p>
               </div>
             </div>
@@ -181,20 +184,20 @@ export default function ProfileModal({
             </div>
           )}
 
-          {/* Character Name & Clothing Inventory */}
+          {/* Character Name & Animated Video Selection */}
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
               <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 flex items-center gap-1.5">
                 <Shirt className="w-3.5 h-3.5 text-[#E5A035]" />
-                <span>Character Name &amp; Wardrobe Inventory</span>
+                <span>Animated Rank Characters (Select Character)</span>
               </div>
               <input
                 type="text"
                 maxLength={24}
                 value={characterName}
                 onChange={(e) => onChangeCharacterName(e.target.value)}
-                placeholder={`Character name (default: ${user.name})`}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border focus:outline-none focus:ring-2 focus:ring-[#E5A035] sm:w-60 ${
+                placeholder={`Character name (default: ${current.auraName})`}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border focus:outline-none focus:ring-2 focus:ring-[#E5A035] sm:w-64 ${
                   isNight
                     ? 'bg-white/8 border-white/15 text-white placeholder:text-white/40'
                     : 'bg-white border-black/10 text-[#141414]'
@@ -204,7 +207,7 @@ export default function ProfileModal({
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
               {CHARACTER_OUTFITS.map((item) => {
                 const unlocked = item.minRankIdx <= currentIdx;
-                const equipped = outfitId === item.id;
+                const equipped = (outfitId || `rank-${current.rank.toLowerCase()}`) === item.id;
                 return (
                   <button
                     key={item.id}
@@ -260,7 +263,7 @@ export default function ProfileModal({
                         : 'border-black/5 bg-white/50 opacity-55'
                     }`}
                   >
-                    <div className="relative h-24 bg-[#141414]">
+                    <div className="relative h-32 bg-[#0B0E14]">
                       {unlocked && tier.video ? (
                         <video
                           src={tier.video}
@@ -269,7 +272,7 @@ export default function ProfileModal({
                           muted
                           playsInline
                           poster={tier.photo}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain bg-[#0B0E14]"
                         />
                       ) : (
                         <img

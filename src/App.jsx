@@ -70,7 +70,7 @@ export default function App() {
   const [rankUpEvent, setRankUpEvent] = useState(null);
   const prevRankRef = useRef({ userId: null, rankIdx: null });
   const [outfitId, setOutfitId] = useState(
-    () => localStorage.getItem('gamereco_character_outfit') || 'rank-video'
+    () => localStorage.getItem('gamereco_character_outfit') || ''
   );
   const [characterName, setCharacterName] = useState(
     () => localStorage.getItem('gamereco_character_name') || ''
@@ -399,7 +399,7 @@ export default function App() {
                     {rankInfo.current.rank}
                   </span>
                   <span className="text-xs font-semibold max-w-[90px] truncate hidden md:inline">
-                    {characterName.trim() || user.name}
+                    {characterName.trim() || rankInfo.current.auraName}
                   </span>
                 </button>
                 <button
