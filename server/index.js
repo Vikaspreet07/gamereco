@@ -272,48 +272,31 @@ app.post('/api/auth/signup', authRateLimit, async (req, res) => {
 
   const db = readDb();
   if (db.users.some((u) => u.email === normalizedEmail)) {
-    // Prevent account enumeration: return the same 202 response without leaking registration status
-    logSecurityEvent('AUTH_SIGNUP_EXISTING_EMAIL', { email: normalizedEmail, ip: req.ip });
-    return res.status(202).json({
-      otpRequired: true,
-      email: normalizedEmail,
-      message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
-    });
+    return res.status(409).json({ error: 'An account with this email already exists.' });
   }
 
-  const otpCode = String(crypto.randomInt(100000, 1000000));
-  const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
-
-  let mailResult;
-  try {
-    mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: cleanName, otpCode });
-    if (!mailResult.sent) {
-      return res.status(503).json({ error: mailResult.error });
-    }
-  } catch (err) {
-    logSecurityEvent('EMAIL_OTP_SEND_FAILED', { email: normalizedEmail, message: err?.message });
-    return res.status(502).json({ error: 'Could not send verification email. Please check your email address or SMTP settings.' });
-  }
-
-  db.pendingOtps[normalizedEmail] = {
+  const user = {
+    id: `user-${crypto.randomUUID()}`,
     name: cleanName,
     email: normalizedEmail,
+    role: 'user',
+    mfaEnabled: false,
+    mfaSecret: null,
+    failedLoginAttempts: 0,
+    lockedUntil: null,
     passwordHash: bcrypt.hashSync(String(password), 12),
-    otpHash,
-    expiresAt: Date.now() + 10 * 60 * 1000,
-    attempts: 0,
+    createdAt: new Date().toISOString(),
   };
+
+  const token = crypto.randomBytes(32).toString('hex');
+  db.users.push(user);
+  db.sessions[token] = createSessionRecord(user, false);
   writeDb(db);
 
-  logSecurityEvent('AUTH_OTP_SENT', { email: normalizedEmail, mode: mailResult.mode, ip: req.ip });
-  res.status(202).json({
-    otpRequired: true,
-    email: normalizedEmail,
-    previewUrl: mailResult.previewUrl || undefined,
-    message: mailResult.previewUrl
-      ? `SMTP is not configured yet — open the OTP email preview link below to view your 6-digit code for ${normalizedEmail}.`
-      : `A 6-digit verification code has been sent to ${normalizedEmail}.`,
-  });
+  setSessionCookie(req, res, token);
+  ensureCsrfCookie(req, res);
+  logSecurityEvent('AUTH_SIGNUP', { userId: user.id, ip: req.ip });
+  res.status(201).json({ token, user: sanitizeUser(user) });
 });
 
 app.post('/api/auth/signup/verify', authRateLimit, (req, res) => {

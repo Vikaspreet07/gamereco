@@ -12,8 +12,7 @@ let server;
 let baseUrl;
 
 /**
- * Helper to create a verified test user via the real 2-step OTP signup flow.
- * Note: In test mode, we also verify fake-domain rejection separately.
+ * Helper to create a test user via direct signup (real-email validation + 6+ char password).
  */
 async function createVerifiedUser({ name, email, password = 'StrongPassword123!' }) {
   const signup = await fetch(`${baseUrl}/api/auth/signup`, {
@@ -21,22 +20,9 @@ async function createVerifiedUser({ name, email, password = 'StrongPassword123!'
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, email, password }),
   });
-  assert.equal(signup.status, 202);
-
-  // Inject known OTP hash into pendingOtps for test verification
-  const testOtp = '654321';
-  const db = readDb();
-  db.pendingOtps[email].otpHash = crypto.createHash('sha256').update(testOtp).digest('hex');
-  writeDb(db);
-
-  const verify = await fetch(`${baseUrl}/api/auth/signup/verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, otp: testOtp }),
-  });
-  assert.equal(verify.status, 201);
-  const data = await verify.json();
-  return { ...data, setCookies: verify.headers.getSetCookie() };
+  assert.equal(signup.status, 201);
+  const data = await signup.json();
+  return { ...data, setCookies: signup.headers.getSetCookie() };
 }
 
 test.before(async () => {
@@ -92,7 +78,7 @@ test('Signup rejects fake/disposable emails and passwords shorter than 6 charact
   });
   assert.equal(shortPassRes.status, 400);
 
-  // Already-registered email must not leak 409 Conflict (anti-enumeration)
+  // Already-registered email returns 409 Conflict
   const existingEmail = `enum-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
   await createVerifiedUser({ name: 'Existing User', email: existingEmail });
   const enumRes = await fetch(`${baseUrl}/api/auth/signup`, {
@@ -104,7 +90,7 @@ test('Signup rejects fake/disposable emails and passwords shorter than 6 charact
       password: 'StrongPassword123!',
     }),
   });
-  assert.equal(enumRes.status, 202);
+  assert.equal(enumRes.status, 409);
 });
 
 test('Input validation rejects invalid appId and javascript: image URLs', async () => {
