@@ -67,10 +67,9 @@
 
 ## 3. Unresolved Risks & What Could Not Be Verified
 
-1. **Account Enumeration on Signup (`409 Conflict`):** `POST /api/auth/signup` (`server/index.js`) still returns `409 An account with this email already exists` for already-registered emails (kept for clear user UX; can be masked if strict anti-enumeration is required).
-2. **Live SMTP Email Delivery:** Real SMTP delivery (`nodemailer`) could not be tested live here because `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` environment variables are not set in this local workspace. (OTP hashing, verification, expiry, and fake-domain rejection were verified in `tests/security.test.js`.)
-3. **JSON Persistence in Serverless Environments:** `data/db.json` (and `/tmp/gamereco-data/db.json` on Vercel) is ephemeral on serverless cold starts and single-instance only. Migrate to managed PostgreSQL with parameterized queries before scaling to multi-instance production.
-4. **Live Production Infrastructure:** Live Render/Vercel TLS, DNS, WAF, and DDoS rules were not directly tested from this local environment.
+1. **Live SMTP Email Delivery:** Real SMTP delivery (`nodemailer`) could not be tested live here because `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` environment variables are not set in this local workspace. (OTP hashing, verification, expiry, anti-enumeration, and fake-domain rejection were verified in `tests/security.test.js`.)
+2. **JSON Persistence in Serverless Environments:** `data/db.json` (and `/tmp/gamereco-data/db.json` on Vercel) is ephemeral on serverless cold starts and single-instance only. Migrate to managed PostgreSQL with parameterized queries before scaling to multi-instance production.
+3. **Live Production Infrastructure:** Live Render/Vercel TLS, DNS, WAF, and DDoS rules were not directly tested from this local environment.
 
 ---
 

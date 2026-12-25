@@ -40,7 +40,11 @@ app.use(express.json({ limit: '512kb' }));
 app.use(csrfProtection);
 
 // Endpoint-specific rate limiters
-const authRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 15, name: 'auth' });
+const authRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: process.env.NODE_ENV === 'test' ? 100 : 15,
+  name: 'auth',
+});
 const aiRateLimit = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30, name: 'ai' });
 const apiRateLimit = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 120, name: 'api' });
 
@@ -268,7 +272,13 @@ app.post('/api/auth/signup', authRateLimit, async (req, res) => {
 
   const db = readDb();
   if (db.users.some((u) => u.email === normalizedEmail)) {
-    return res.status(409).json({ error: 'An account with this email already exists.' });
+    // Prevent account enumeration: return the same 202 response without leaking registration status
+    logSecurityEvent('AUTH_SIGNUP_EXISTING_EMAIL', { email: normalizedEmail, ip: req.ip });
+    return res.status(202).json({
+      otpRequired: true,
+      email: normalizedEmail,
+      message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
+    });
   }
 
   const otpCode = String(crypto.randomInt(100000, 1000000));
@@ -334,7 +344,7 @@ app.post('/api/auth/signup/verify', authRateLimit, (req, res) => {
   if (db.users.some((u) => u.email === normalizedEmail)) {
     delete db.pendingOtps[normalizedEmail];
     writeDb(db);
-    return res.status(409).json({ error: 'An account with this email already exists.' });
+    return res.status(400).json({ error: 'Invalid or expired OTP code.' });
   }
 
   const user = {

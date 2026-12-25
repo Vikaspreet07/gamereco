@@ -91,6 +91,20 @@ test('Signup rejects fake/disposable emails and passwords shorter than 6 charact
     }),
   });
   assert.equal(shortPassRes.status, 400);
+
+  // Already-registered email must not leak 409 Conflict (anti-enumeration)
+  const existingEmail = `enum-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
+  await createVerifiedUser({ name: 'Existing User', email: existingEmail });
+  const enumRes = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Probe User',
+      email: existingEmail,
+      password: 'StrongPassword123!',
+    }),
+  });
+  assert.equal(enumRes.status, 202);
 });
 
 test('Input validation rejects invalid appId and javascript: image URLs', async () => {
