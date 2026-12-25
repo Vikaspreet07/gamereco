@@ -69,10 +69,18 @@ export default function App() {
   const [outfitId, setOutfitId] = useState(
     () => localStorage.getItem('gamereco_character_outfit') || 'starter-hoodie'
   );
+  const [characterName, setCharacterName] = useState(
+    () => localStorage.getItem('gamereco_character_name') || ''
+  );
 
   function handleChangeOutfit(nextId) {
     setOutfitId(nextId);
     localStorage.setItem('gamereco_character_outfit', nextId);
+  }
+
+  function handleChangeCharacterName(nextName) {
+    setCharacterName(nextName);
+    localStorage.setItem('gamereco_character_name', nextName);
   }
 
   const rankInfo = useMemo(() => computeGamerRank(journeys), [journeys]);
@@ -373,7 +381,7 @@ export default function App() {
                     {rankInfo.current.rank}
                   </span>
                   <span className="text-xs font-semibold max-w-[90px] truncate hidden md:inline">
-                    {user.name}
+                    {characterName.trim() || user.name}
                   </span>
                 </button>
                 <button
@@ -676,6 +684,8 @@ export default function App() {
           journeys={journeys}
           outfitId={outfitId}
           onChangeOutfit={handleChangeOutfit}
+          characterName={characterName}
+          onChangeCharacterName={handleChangeCharacterName}
           onClose={() => setShowProfileModal(false)}
         />
       )}

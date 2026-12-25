@@ -119,14 +119,31 @@ export default function GamerCharacter({
     lg: 'w-24 h-24',
   };
 
+  // Keep sm/md aura tightly contained so it never overflows navbar pills or cards
+  const useFullAura = size === 'lg';
+
   return (
     <div
-      className={`relative rounded-full flex items-center justify-center shrink-0 bg-[#0F1218] border-2 ${auraClass} ${sizeMap[size] || sizeMap.sm} ${className}`}
-      style={{ borderColor: auraColor }}
+      className={`relative rounded-full overflow-hidden flex items-center justify-center shrink-0 bg-[#0F1218] border-2 ${
+        useFullAura ? auraClass : ''
+      } ${sizeMap[size] || sizeMap.sm} ${className}`}
+      style={{
+        borderColor: auraColor,
+        boxShadow: useFullAura
+          ? undefined
+          : `0 0 8px 1px ${auraColor}77, inset 0 0 10px ${auraColor}66`,
+      }}
     >
+      {/* Subtle internal aura pulse */}
+      <div
+        className="absolute inset-0 rounded-full pointer-events-none opacity-35 animate-pulse"
+        style={{
+          background: `radial-gradient(circle at 50% 60%, ${auraColor}66 0%, transparent 72%)`,
+        }}
+      />
       <svg
         viewBox="0 0 64 64"
-        className="w-[84%] h-[84%] overflow-visible"
+        className="relative z-10 w-[84%] h-[84%]"
         aria-label={outfit.name}
       >
         {/* Back Cape / Cloak */}

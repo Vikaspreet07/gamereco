@@ -9,6 +9,8 @@ export default function ProfileModal({
   journeys,
   outfitId,
   onChangeOutfit,
+  characterName,
+  onChangeCharacterName,
   onClose,
 }) {
   const isNight = theme === 'night';
@@ -59,10 +61,11 @@ export default function ProfileModal({
                   Rank {current.rank} • {current.label}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none mt-1">
-                  {user.name}
+                  {characterName?.trim() || user.name}
                 </h2>
                 <p className="text-xs text-white/75 mt-1">
-                  Emblem: <b>{current.gameTitle}</b> • Aura: <span className="font-semibold text-[#E5A035]">{current.auraEffect}</span>
+                  Player: <b>{user.name}</b> • Emblem: <b>{current.gameTitle}</b> • Aura:{' '}
+                  <span className="font-semibold text-[#E5A035]">{current.auraEffect}</span>
                 </p>
               </div>
             </div>
@@ -154,11 +157,25 @@ export default function ProfileModal({
             </div>
           )}
 
-          {/* Character Clothing Inventory */}
+          {/* Character Name & Clothing Inventory */}
           <div>
-            <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 mb-3 flex items-center gap-1.5">
-              <Shirt className="w-3.5 h-3.5 text-[#E5A035]" />
-              <span>Character Wardrobe Inventory (Change Clothes)</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 flex items-center gap-1.5">
+                <Shirt className="w-3.5 h-3.5 text-[#E5A035]" />
+                <span>Character Name &amp; Wardrobe Inventory</span>
+              </div>
+              <input
+                type="text"
+                maxLength={24}
+                value={characterName}
+                onChange={(e) => onChangeCharacterName(e.target.value)}
+                placeholder={`Character name (default: ${user.name})`}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border focus:outline-none focus:ring-2 focus:ring-[#E5A035] sm:w-60 ${
+                  isNight
+                    ? 'bg-white/8 border-white/15 text-white placeholder:text-white/40'
+                    : 'bg-white border-black/10 text-[#141414]'
+                }`}
+              />
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
               {CHARACTER_OUTFITS.map((item) => {
