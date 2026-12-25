@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt, Play } from 'lucide-react';
+import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt } from 'lucide-react';
 import { RANK_TIERS, computeGamerRank, isDifficultGame } from '../utils/gamerRank';
 import GamerCharacter, { CHARACTER_OUTFITS } from './GamerCharacter';
 
@@ -20,8 +20,6 @@ export default function ProfileModal({
     rankInfo;
   const difficultGames = journeys.filter(isDifficultGame);
   const displayCharacterName = characterName?.trim() || current.auraName;
-  const equippedOutfit = CHARACTER_OUTFITS.find((o) => o.id === outfitId);
-  const bannerVideo = equippedOutfit?.video || current.video;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6">
@@ -32,27 +30,14 @@ export default function ProfileModal({
             : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
         }`}
       >
-        {/* Top Hero Banner with Full-Body Rank Character Animation Video */}
-        <div className="relative h-64 sm:h-72 bg-[#0B0E14] shrink-0 overflow-hidden">
-          {bannerVideo ? (
-            <video
-              key={bannerVideo}
-              src={bannerVideo}
-              autoPlay
-              loop
-              muted
-              playsInline
-              poster={current.photo}
-              className="w-full h-full object-contain bg-[#0B0E14]"
-            />
-          ) : (
-            <img
-              src={current.photo}
-              alt={current.gameTitle}
-              className="w-full h-full object-contain bg-[#0B0E14]"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/25 pointer-events-none" />
+        {/* Top Hero Banner with Game Photo According to Rank */}
+        <div className="relative h-56 sm:h-64 bg-[#0B0E14] shrink-0 overflow-hidden">
+          <img
+            src={current.photo}
+            alt={current.gameTitle}
+            className="w-full h-full object-cover opacity-85"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/25 pointer-events-none" />
 
           <button
             type="button"
@@ -87,21 +72,11 @@ export default function ProfileModal({
               </div>
             </div>
 
-            <div className="text-left sm:text-right flex flex-col sm:items-end gap-1.5">
+            <div className="text-left sm:text-right flex flex-col sm:items-end gap-1">
               <div className="text-2xl font-black text-[#E5A035] leading-none">{score} PTS</div>
               <div className="text-[11px] text-white/70">
                 {next ? `${next.minScore - score} pts to Rank ${next.rank}` : 'MAX DEVIL RANK'}
               </div>
-              {onPreviewRankUp && (
-                <button
-                  type="button"
-                  onClick={onPreviewRankUp}
-                  className="px-3 py-1 rounded-full bg-white/15 hover:bg-[#E5A035] hover:text-[#141414] text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>Play Rank-Up Animation</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
