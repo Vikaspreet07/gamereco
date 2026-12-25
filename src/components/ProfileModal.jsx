@@ -1,0 +1,212 @@
+import React from 'react';
+import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2 } from 'lucide-react';
+import { RANK_TIERS, computeGamerRank, isDifficultGame } from '../utils/gamerRank';
+
+export default function ProfileModal({ theme = 'light', user, journeys, onClose }) {
+  const isNight = theme === 'night';
+  const rankInfo = computeGamerRank(journeys);
+  const { current, next, score, difficultCount, completedCount, totalHours, progressPct, currentIdx } =
+    rankInfo;
+  const difficultGames = journeys.filter(isDifficultGame);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6">
+      <div
+        className={`relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden ${
+          isNight
+            ? 'bg-[#17171B] border-white/15 text-white'
+            : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
+        }`}
+      >
+        {/* Top Hero Banner with Current Rank Game Photo */}
+        <div className="relative h-52 sm:h-56 bg-[#141414] shrink-0">
+          <img
+            src={current.photo}
+            alt={current.gameTitle}
+            className="w-full h-full object-cover opacity-80"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/20" />
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center transition cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <div className="absolute bottom-5 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 text-white">
+            <div className="flex items-center gap-4">
+              <div className="relative">
+                <img
+                  src={current.photo}
+                  alt={user.name}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[#E5A035] shadow-xl"
+                />
+                <span
+                  className={`absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full text-xs font-black shadow-md ${current.badgeClass}`}
+                >
+                  {current.rank}
+                </span>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#E5A035]">
+                  Rank {current.rank} • {current.label}
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none mt-1">
+                  {user.name}
+                </h2>
+                <p className="text-xs text-white/75 mt-1">
+                  Profile Emblem: <b>{current.gameTitle}</b>
+                </p>
+              </div>
+            </div>
+
+            <div className="text-left sm:text-right">
+              <div className="text-2xl font-black text-[#E5A035] leading-none">{score} PTS</div>
+              <div className="text-[11px] text-white/70 mt-1">
+                {next ? `${next.minScore - score} pts to Rank ${next.rank}` : 'MAX DEVIL RANK'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Progress to Next Rank */}
+          <div
+            className={`p-4 rounded-2xl border ${
+              isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-bold mb-2">
+              <span>Rank Progress ({current.rank} → {next ? next.rank : 'SSS MAX'})</span>
+              <span className="text-[#E5A035]">{progressPct}%</span>
+            </div>
+            <div className={`h-2.5 rounded-full overflow-hidden ${isNight ? 'bg-white/10' : 'bg-black/8'}`}>
+              <div
+                className="h-full bg-[#E5A035] transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <p className={`text-[11px] mt-2 ${isNight ? 'text-white/60' : 'text-[#141414]/60'}`}>
+              {current.description}
+            </p>
+          </div>
+
+          {/* 4 Telemetry Stats */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Total Games', value: journeys.length, icon: Gamepad2 },
+              { label: 'Completed', value: completedCount, icon: Trophy },
+              { label: 'Difficult Games', value: difficultCount, icon: Flame },
+              { label: 'Hours Played', value: `${totalHours}h`, icon: Timer },
+            ].map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <div
+                  key={stat.label}
+                  className={`p-3.5 rounded-2xl border ${
+                    isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 text-[#E5A035] mb-1.5" />
+                  <div className="text-xl font-extrabold leading-none">{stat.value}</div>
+                  <div
+                    className={`text-[11px] mt-1 font-medium ${
+                      isNight ? 'text-white/55' : 'text-[#141414]/60'
+                    }`}
+                  >
+                    {stat.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Difficult Games Played */}
+          {difficultGames.length > 0 && (
+            <div
+              className={`p-4 rounded-2xl border ${
+                isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
+              }`}
+            >
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#E5A035] mb-2">
+                Hardcore / Difficult Games Boosting Your Rank
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {difficultGames.map((g) => (
+                  <span
+                    key={g.id}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                      isNight ? 'bg-white/8 border-white/15' : 'bg-[#F2F0EC] border-black/8'
+                    }`}
+                  >
+                    {g.title} ({g.status})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Full Rank Evolution Ladder (F -> SSS) */}
+          <div>
+            <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 mb-3">
+              Rank Photo Evolution (F → SSS Devil Rank)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {RANK_TIERS.map((tier, idx) => {
+                const unlocked = idx <= currentIdx;
+                const isCurrent = idx === currentIdx;
+                return (
+                  <div
+                    key={tier.rank}
+                    className={`rounded-2xl border overflow-hidden transition ${
+                      isCurrent
+                        ? 'border-[#E5A035] ring-2 ring-[#E5A035]/40'
+                        : unlocked
+                        ? isNight
+                          ? 'border-white/15 bg-white/5'
+                          : 'border-black/10 bg-white'
+                        : isNight
+                        ? 'border-white/8 bg-white/3 opacity-50'
+                        : 'border-black/5 bg-white/50 opacity-55'
+                    }`}
+                  >
+                    <div className="relative h-20 bg-[#141414]">
+                      <img
+                        src={tier.photo}
+                        alt={tier.gameTitle}
+                        className={`w-full h-full object-cover ${unlocked ? '' : 'grayscale'}`}
+                      />
+                      <span
+                        className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black ${tier.badgeClass}`}
+                      >
+                        {tier.rank}
+                      </span>
+                      <span className="absolute top-2 right-2">
+                        {unlocked ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-white/75" />
+                        )}
+                      </span>
+                    </div>
+                    <div className="p-2.5">
+                      <div className="text-xs font-extrabold leading-tight">{tier.label}</div>
+                      <div className="text-[10px] opacity-65 truncate mt-0.5">{tier.gameTitle}</div>
+                      <div className="text-[10px] font-bold text-[#E5A035] mt-1">
+                        {tier.minScore}+ pts
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

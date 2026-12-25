@@ -17,7 +17,7 @@ import {
   FolderKanban,
 } from 'lucide-react';
 import { api, getStoredToken, setStoredToken } from './api';
-import { getProfileAvatarForName } from './utils/profileAvatar';
+import { computeGamerRank } from './utils/gamerRank';
 import AuthModal from './components/AuthModal';
 import AddJourneyModal from './components/AddJourneyModal';
 import JourneyDetailModal from './components/JourneyDetailModal';
@@ -25,6 +25,7 @@ import JourneyHub from './components/JourneyHub';
 import WelcomeView from './components/WelcomeView';
 import LibraryView from './components/LibraryView';
 import SagasView from './components/SagasView';
+import ProfileModal from './components/ProfileModal';
 import AiAssistant from './components/AiAssistant';
 
 const STATUS_ICON = {
@@ -63,6 +64,9 @@ export default function App() {
   const [authModal, setAuthModal] = useState(null); // null | 'login' | 'signup'
   const [showAddModal, setShowAddModal] = useState(false);
   const [detailJourney, setDetailJourney] = useState(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+
+  const rankInfo = useMemo(() => computeGamerRank(journeys), [journeys]);
 
   async function loadSessionAndJourneys() {
     setLoading(true);
@@ -329,21 +333,30 @@ export default function App() {
 
             {user ? (
               <div
-                className={`flex items-center gap-2 p-1 pl-1.5 rounded-full backdrop-blur-md border ${
+                className={`flex items-center gap-1.5 p-1 pl-1.5 rounded-full backdrop-blur-md border ${
                   isLightHeader
                     ? 'bg-white border-black/10 text-[#141414]'
                     : 'bg-black/35 border-white/15 text-white'
                 }`}
               >
-                <img
-                  src={getProfileAvatarForName(user.name)}
-                  alt={user.name}
-                  className="w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414]"
-                  title={`${user.name} — Game Profile Avatar`}
-                />
-                <span className="text-xs font-semibold max-w-[100px] truncate hidden md:inline">
-                  {user.name}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(true)}
+                  className="flex items-center gap-2 pr-1.5 rounded-full hover:opacity-85 transition cursor-pointer"
+                  title={`Rank ${rankInfo.current.rank} (${rankInfo.current.label}) — Click to view Gamer Profile`}
+                >
+                  <img
+                    src={rankInfo.current.photo}
+                    alt={rankInfo.current.gameTitle}
+                    className="w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414]"
+                  />
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${rankInfo.current.badgeClass}`}>
+                    {rankInfo.current.rank}
+                  </span>
+                  <span className="text-xs font-semibold max-w-[90px] truncate hidden md:inline">
+                    {user.name}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -637,6 +650,15 @@ export default function App() {
       </div>
 
       {/* Modals */}
+      {showProfileModal && user && (
+        <ProfileModal
+          theme={theme}
+          user={user}
+          journeys={journeys}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
       {authModal && (
         <AuthModal
           initialMode={authModal}
