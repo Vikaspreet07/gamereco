@@ -15,17 +15,17 @@ export default function RankUpOverlay({ fromRank, toRank, onClose }) {
         className={`relative w-full h-full max-w-6xl max-h-[92vh] rounded-[28px] overflow-hidden border-2 bg-black shadow-2xl flex items-center justify-center ${toRank.auraClass}`}
         style={{ borderColor: toRank.auraColor }}
       >
-        {/* User's Current Rank Video (no cropping) */}
+        {/* Full-Body Video Showcase */}
         <video
-          key={toRank.video}
-          src={toRank.video || '/ranks/full.mp4'}
+          key={toRank.rank}
+          src="/ranks/full.mp4"
           autoPlay
           loop={!isRankUpdated}
           muted={muted}
           playsInline
           preload="auto"
           onEnded={isRankUpdated ? onClose : undefined}
-          className="w-full h-full object-contain bg-black"
+          className="w-full h-[85vh] object-contain bg-black"
         />
 
         {/* Top Bar Controls */}

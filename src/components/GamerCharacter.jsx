@@ -26,16 +26,16 @@ export default function GamerCharacter({
   const auraColor = rank?.auraColor || '#808080';
 
   const sizeMap = {
-    sm: 'w-8 h-8',
-    md: 'w-16 h-16',
-    lg: 'w-24 h-24',
+    sm: 'w-8 h-8 rounded-full',
+    md: 'w-16 h-20 rounded-2xl',
+    lg: 'w-24 h-32 rounded-2xl',
   };
 
   const useFullAura = size === 'lg';
 
   return (
     <div
-      className={`relative rounded-full overflow-hidden flex items-center justify-center shrink-0 bg-[#0C0F14] border-2 ${
+      className={`relative overflow-hidden flex items-center justify-center shrink-0 bg-[#0B0E14] border-2 ${
         useFullAura ? auraClass : ''
       } ${sizeMap[size] || sizeMap.sm} ${className}`}
       style={{
