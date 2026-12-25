@@ -1,3 +1,5 @@
+process.env.NODE_ENV = 'test';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -8,6 +10,34 @@ import { readDb, writeDb } from '../server/db.js';
 
 let server;
 let baseUrl;
+
+/**
+ * Helper to create a verified test user via the real 2-step OTP signup flow.
+ * Note: In test mode, we also verify fake-domain rejection separately.
+ */
+async function createVerifiedUser({ name, email, password = 'StrongPassword123!' }) {
+  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, password }),
+  });
+  assert.equal(signup.status, 202);
+
+  // Inject known OTP hash into pendingOtps for test verification
+  const testOtp = '654321';
+  const db = readDb();
+  db.pendingOtps[email].otpHash = crypto.createHash('sha256').update(testOtp).digest('hex');
+  writeDb(db);
+
+  const verify = await fetch(`${baseUrl}/api/auth/signup/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp: testOtp }),
+  });
+  assert.equal(verify.status, 201);
+  const data = await verify.json();
+  return { ...data, setCookies: verify.headers.getSetCookie() };
+}
 
 test.before(async () => {
   await new Promise((resolve) => {
@@ -21,7 +51,6 @@ test.before(async () => {
 });
 
 test.after(async () => {
-  // Clean up synthetic test users/journeys created during test run
   const db = readDb();
   db.users = db.users.filter((u) => !u.email.endsWith('@sec-test.local'));
   const validUserIds = new Set(db.users.map((u) => u.id));
@@ -40,18 +69,36 @@ test('Security headers and CSP are present and X-Powered-By is removed', async (
   assert.ok(res.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
 });
 
+test('Signup rejects fake/disposable emails and passwords shorter than 6 characters', async () => {
+  const fakeEmailRes = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Fake User',
+      email: 'fake@example.com',
+      password: 'StrongPassword123!',
+    }),
+  });
+  assert.equal(fakeEmailRes.status, 400);
+
+  const shortPassRes = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Short Pass',
+      email: `short-${crypto.randomUUID().slice(0, 8)}@sec-test.local`,
+      password: '12345',
+    }),
+  });
+  assert.equal(shortPassRes.status, 400);
+});
+
 test('Input validation rejects invalid appId and javascript: image URLs', async () => {
   const badApp = await fetch(`${baseUrl}/api/games/details/not-a-number`);
   assert.equal(badApp.status, 400);
 
   const email = `val-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
-  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Val Tester', email, password: 'StrongPassword123!' }),
-  });
-  assert.equal(signup.status, 201);
-  const { token, user } = await signup.json();
+  const { token, user } = await createVerifiedUser({ name: 'Val Tester', email });
   assert.equal(user.passwordHash, undefined);
 
   const badUrl = await fetch(`${baseUrl}/api/journeys`, {
@@ -70,19 +117,12 @@ test('Input validation rejects invalid appId and javascript: image URLs', async 
 
 test('Cookie-based mutations enforce CSRF token validation', async () => {
   const email = `csrf-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
-  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'CSRF Tester', email, password: 'StrongPassword123!' }),
-  });
-  assert.equal(signup.status, 201);
+  const { setCookies } = await createVerifiedUser({ name: 'CSRF Tester', email });
 
-  const setCookies = signup.headers.getSetCookie();
   const sessionCookie = setCookies.find((c) => c.startsWith('gamereco_session=')).split(';')[0];
   const csrfCookie = setCookies.find((c) => c.startsWith('gamereco_csrf=')).split(';')[0];
   const csrfValue = csrfCookie.split('=')[1];
 
-  // Missing X-CSRF-Token should be blocked (403)
   const blocked = await fetch(`${baseUrl}/api/journeys`, {
     method: 'POST',
     headers: {
@@ -93,7 +133,6 @@ test('Cookie-based mutations enforce CSRF token validation', async () => {
   });
   assert.equal(blocked.status, 403);
 
-  // Valid X-CSRF-Token should succeed (201)
   const allowed = await fetch(`${baseUrl}/api/journeys`, {
     method: 'POST',
     headers: {
@@ -110,21 +149,9 @@ test('Authorization prevents IDOR across user journeys and enforces RBAC on admi
   const emailA = `usera-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
   const emailB = `userb-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
 
-  const resA = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'User A', email: emailA, password: 'StrongPassword123!' }),
-  });
-  const dataA = await resA.json();
+  const dataA = await createVerifiedUser({ name: 'User A', email: emailA });
+  const dataB = await createVerifiedUser({ name: 'User B', email: emailB });
 
-  const resB = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'User B', email: emailB, password: 'StrongPassword123!' }),
-  });
-  const dataB = await resB.json();
-
-  // User A creates a journey
   const created = await fetch(`${baseUrl}/api/journeys`, {
     method: 'POST',
     headers: {
@@ -136,7 +163,6 @@ test('Authorization prevents IDOR across user journeys and enforces RBAC on admi
   assert.equal(created.status, 201);
   const { journey } = await created.json();
 
-  // User B attempts to modify or delete User A's journey -> 404
   const patchB = await fetch(`${baseUrl}/api/journeys/${journey.id}`, {
     method: 'PATCH',
     headers: {
@@ -153,7 +179,6 @@ test('Authorization prevents IDOR across user journeys and enforces RBAC on admi
   });
   assert.equal(delB.status, 404);
 
-  // Regular user cannot access admin security events -> 403
   const adminRes = await fetch(`${baseUrl}/api/admin/security-events`, {
     headers: { Authorization: `Bearer ${dataB.token}` },
   });
@@ -162,14 +187,8 @@ test('Authorization prevents IDOR across user journeys and enforces RBAC on admi
 
 test('MFA TOTP setup, login enforcement, and logout-all session revocation work', async () => {
   const email = `mfa-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
-  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'MFA User', email, password: 'StrongPassword123!' }),
-  });
-  const { token } = await signup.json();
+  const { token } = await createVerifiedUser({ name: 'MFA User', email });
 
-  // Setup MFA
   const setupRes = await fetch(`${baseUrl}/api/auth/mfa/setup`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
@@ -177,7 +196,6 @@ test('MFA TOTP setup, login enforcement, and logout-all session revocation work'
   assert.equal(setupRes.status, 200);
   const { secret } = await setupRes.json();
 
-  // Enable MFA using valid TOTP code
   const code = generateTotpCode(secret);
   const enableRes = await fetch(`${baseUrl}/api/auth/mfa/enable`, {
     method: 'POST',
@@ -189,7 +207,6 @@ test('MFA TOTP setup, login enforcement, and logout-all session revocation work'
   });
   assert.equal(enableRes.status, 200);
 
-  // Login without MFA code must be rejected with 403 mfaRequired
   const noMfaLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -199,7 +216,6 @@ test('MFA TOTP setup, login enforcement, and logout-all session revocation work'
   const noMfaJson = await noMfaLogin.json();
   assert.equal(noMfaJson.mfaRequired, true);
 
-  // Login with valid TOTP code succeeds
   const mfaLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -208,7 +224,6 @@ test('MFA TOTP setup, login enforcement, and logout-all session revocation work'
   assert.equal(mfaLogin.status, 200);
   const mfaLoginJson = await mfaLogin.json();
 
-  // Logout-all revokes all active sessions
   const logoutAll = await fetch(`${baseUrl}/api/auth/logout-all`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${mfaLoginJson.token}` },

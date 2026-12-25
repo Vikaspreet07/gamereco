@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import bcrypt from 'bcryptjs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -137,25 +136,12 @@ const SEED_JOURNEYS = [
 ];
 
 function createInitialDb() {
-  const passwordHash = bcrypt.hashSync('demo1234', 12);
   return {
-    users: [
-      {
-        id: 'demo-user',
-        name: 'Aiden Mercer',
-        email: 'demo@gamereco.app',
-        role: 'user',
-        mfaEnabled: false,
-        mfaSecret: null,
-        failedLoginAttempts: 0,
-        lockedUntil: null,
-        passwordHash,
-        createdAt: '2026-12-01T09:00:00.000Z',
-      },
-    ],
+    users: [],
     sessions: {},
+    pendingOtps: {},
     resetTokens: {},
-    journeys: SEED_JOURNEYS,
+    journeys: [],
   };
 }
 
@@ -171,6 +157,11 @@ export function readDb() {
   const raw = fs.readFileSync(DB_PATH, 'utf-8');
   const parsed = JSON.parse(raw);
   if (!parsed.resetTokens) parsed.resetTokens = {};
+  if (!parsed.pendingOtps) parsed.pendingOtps = {};
+  // Remove legacy fake demo-user if present
+  if (Array.isArray(parsed.users)) {
+    parsed.users = parsed.users.filter((u) => u.id !== 'demo-user' && u.email !== 'demo@gamereco.app');
+  }
   return parsed;
 }
 

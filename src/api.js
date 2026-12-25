@@ -59,6 +59,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, email, password }),
     }),
+  signupVerify: (email, otp) =>
+    apiFetch('/api/auth/signup/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, otp }),
+    }),
+  signupResend: (email) =>
+    apiFetch('/api/auth/signup/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
   logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
 
   searchGames: (query) => apiFetch(`/api/games/search?q=${encodeURIComponent(query)}`),

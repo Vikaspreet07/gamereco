@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readDb, writeDb, SEED_JOURNEYS } from './db.js';
+import { validateRealEmail, sendOtpEmail } from './mailer.js';
 import {
   parseCookies,
   createRateLimiter,
@@ -251,34 +252,106 @@ app.get('/api/auth/csrf', (req, res) => {
   res.json({ csrfToken });
 });
 
-app.post('/api/auth/signup', authRateLimit, (req, res) => {
+app.post('/api/auth/signup', authRateLimit, async (req, res) => {
   const { name, email, password } = req.body || {};
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const cleanName = clampString(name, 80);
-  const normalizedEmail = String(email || '').trim().toLowerCase();
 
-  if (!cleanName || !emailRegex.test(normalizedEmail) || !password || String(password).length < 6 || String(password).length > 128) {
-    return res.status(400).json({ error: 'Name, valid email, and password (6-128 chars) are required.' });
+  if (!cleanName || !password || String(password).length < 6 || String(password).length > 128) {
+    return res.status(400).json({ error: 'Name, valid email, and password (minimum 6 characters) are required.' });
   }
+
+  const emailCheck = await validateRealEmail(email);
+  if (!emailCheck.valid) {
+    return res.status(400).json({ error: emailCheck.reason });
+  }
+  const normalizedEmail = emailCheck.email;
 
   const db = readDb();
   if (db.users.some((u) => u.email === normalizedEmail)) {
     return res.status(409).json({ error: 'An account with this email already exists.' });
   }
 
-  const user = {
-    id: `user-${crypto.randomUUID()}`,
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
+
+  try {
+    const mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: cleanName, otpCode });
+    if (!mailResult.sent) {
+      return res.status(503).json({ error: mailResult.error });
+    }
+  } catch (err) {
+    logSecurityEvent('EMAIL_OTP_SEND_FAILED', { email: normalizedEmail, message: err?.message });
+    return res.status(502).json({ error: 'Could not send verification email. Please check your email address or SMTP settings.' });
+  }
+
+  db.pendingOtps[normalizedEmail] = {
     name: cleanName,
     email: normalizedEmail,
+    passwordHash: bcrypt.hashSync(String(password), 12),
+    otpHash,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0,
+  };
+  writeDb(db);
+
+  logSecurityEvent('AUTH_OTP_SENT', { email: normalizedEmail, ip: req.ip });
+  res.status(202).json({
+    otpRequired: true,
+    email: normalizedEmail,
+    message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
+  });
+});
+
+app.post('/api/auth/signup/verify', authRateLimit, (req, res) => {
+  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
+  const otp = String(req.body?.otp || '').trim();
+  if (!normalizedEmail || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
+  }
+
+  const db = readDb();
+  const pending = db.pendingOtps[normalizedEmail];
+  if (!pending || Date.now() > pending.expiresAt) {
+    delete db.pendingOtps[normalizedEmail];
+    writeDb(db);
+    return res.status(400).json({ error: 'OTP expired or not found. Please sign up again.' });
+  }
+
+  if (pending.attempts >= 5) {
+    delete db.pendingOtps[normalizedEmail];
+    writeDb(db);
+    return res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new code.' });
+  }
+
+  const providedHash = crypto.createHash('sha256').update(otp).digest('hex');
+  if (!crypto.timingSafeEqual(Buffer.from(providedHash), Buffer.from(pending.otpHash))) {
+    db.pendingOtps[normalizedEmail].attempts += 1;
+    writeDb(db);
+    logSecurityEvent('AUTH_OTP_FAILED', { email: normalizedEmail, ip: req.ip });
+    return res.status(400).json({ error: 'Invalid 6-digit OTP code.' });
+  }
+
+  if (db.users.some((u) => u.email === normalizedEmail)) {
+    delete db.pendingOtps[normalizedEmail];
+    writeDb(db);
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+
+  const user = {
+    id: `user-${crypto.randomUUID()}`,
+    name: pending.name,
+    email: normalizedEmail,
+    emailVerified: true,
     role: 'user',
     mfaEnabled: false,
     mfaSecret: null,
     failedLoginAttempts: 0,
     lockedUntil: null,
-    passwordHash: bcrypt.hashSync(String(password), 12),
+    passwordHash: pending.passwordHash,
     createdAt: new Date().toISOString(),
   };
 
+  delete db.pendingOtps[normalizedEmail];
   const token = crypto.randomBytes(32).toString('hex');
   db.users.push(user);
   db.sessions[token] = createSessionRecord(user, false);
@@ -286,8 +359,36 @@ app.post('/api/auth/signup', authRateLimit, (req, res) => {
 
   setSessionCookie(req, res, token);
   ensureCsrfCookie(req, res);
-  logSecurityEvent('AUTH_SIGNUP', { userId: user.id, ip: req.ip });
+  logSecurityEvent('AUTH_SIGNUP_VERIFIED', { userId: user.id, ip: req.ip });
   res.status(201).json({ token, user: sanitizeUser(user) });
+});
+
+app.post('/api/auth/signup/resend', authRateLimit, async (req, res) => {
+  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
+  const db = readDb();
+  const pending = db.pendingOtps[normalizedEmail];
+  if (!pending) {
+    return res.status(400).json({ error: 'No pending verification found for this email.' });
+  }
+
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
+
+  try {
+    const mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: pending.name, otpCode });
+    if (!mailResult.sent) {
+      return res.status(503).json({ error: mailResult.error });
+    }
+  } catch {
+    return res.status(502).json({ error: 'Failed to resend verification email.' });
+  }
+
+  db.pendingOtps[normalizedEmail].otpHash = otpHash;
+  db.pendingOtps[normalizedEmail].expiresAt = Date.now() + 10 * 60 * 1000;
+  db.pendingOtps[normalizedEmail].attempts = 0;
+  writeDb(db);
+
+  res.json({ ok: true, message: `A new 6-digit OTP has been sent to ${normalizedEmail}.` });
 });
 
 app.post('/api/auth/login', authRateLimit, (req, res) => {
