@@ -1,0 +1,81 @@
+const TOKEN_KEY = 'gamereco_token';
+
+export function getStoredToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+async function apiFetch(path, options = {}) {
+  const token = getStoredToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, {
+    ...options,
+    credentials: 'include',
+    headers,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  me: () => apiFetch('/api/auth/me'),
+  login: (email, password) =>
+    apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  signup: (name, email, password) =>
+    apiFetch('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    }),
+  logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
+
+  searchGames: (query) => apiFetch(`/api/games/search?q=${encodeURIComponent(query)}`),
+  getGameDetails: (appId) => apiFetch(`/api/games/details/${appId}`),
+
+  getJourneys: () => apiFetch('/api/journeys'),
+  createJourney: (payload) =>
+    apiFetch('/api/journeys', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateJourney: (id, payload) =>
+    apiFetch(`/api/journeys/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  addJourneyLog: (id, payload) =>
+    apiFetch(`/api/journeys/${id}/logs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteJourney: (id) =>
+    apiFetch(`/api/journeys/${id}`, {
+      method: 'DELETE',
+    }),
+
+  aiChat: (message) =>
+    apiFetch('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+};
