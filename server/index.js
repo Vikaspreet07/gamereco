@@ -11,8 +11,39 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.RENDER);
 
-app.use(express.json({ limit: '2mb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Security headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (IS_PROD) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+app.use(express.json({ limit: '1mb' }));
+
+// Simple sliding-window rate limiter for auth routes (15 attempts / 15 min per IP)
+const authAttempts = new Map();
+function authRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const recent = (authAttempts.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 15) {
+    return res.status(429).json({ error: 'Too many attempts. Please try again in a few minutes.' });
+  }
+  recent.push(now);
+  authAttempts.set(ip, recent);
+  next();
+}
 
 // Curated offline fallback in case Steam API is unreachable
 const FALLBACK_CATALOG = [
@@ -92,10 +123,12 @@ function parseCookies(req) {
   return cookies;
 }
 
-function setSessionCookie(res, token) {
+function setSessionCookie(req, res, token) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.cookie('gamereco_session', token, {
     httpOnly: true,
     sameSite: 'lax',
+    secure: Boolean(isHttps),
     path: '/',
     maxAge: 30 * 24 * 60 * 60 * 1000,
   });
@@ -126,10 +159,11 @@ function sanitizeUser(user) {
 
 // --- AUTH ROUTES ---
 
-app.post('/api/auth/signup', (req, res) => {
+app.post('/api/auth/signup', authRateLimit, (req, res) => {
   const { name, email, password } = req.body || {};
-  if (!name?.trim() || !email?.trim() || !password || password.length < 4) {
-    return res.status(400).json({ error: 'Name, valid email, and password (4+ chars) are required.' });
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!name?.trim() || !emailRegex.test(String(email || '').trim()) || !password || password.length < 6) {
+    return res.status(400).json({ error: 'Name, valid email, and password (6+ chars) are required.' });
   }
   const normalizedEmail = email.trim().toLowerCase();
   const db = readDb();
@@ -147,11 +181,11 @@ app.post('/api/auth/signup', (req, res) => {
   db.users.push(user);
   db.sessions[token] = user.id;
   writeDb(db);
-  setSessionCookie(res, token);
+  setSessionCookie(req, res, token);
   res.status(201).json({ token, user: sanitizeUser(user) });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { email, password } = req.body || {};
   if (!email?.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
@@ -165,7 +199,7 @@ app.post('/api/auth/login', (req, res) => {
   const token = crypto.randomBytes(24).toString('hex');
   db.sessions[token] = user.id;
   writeDb(db);
-  setSessionCookie(res, token);
+  setSessionCookie(req, res, token);
   res.json({ token, user: sanitizeUser(user) });
 });
 
