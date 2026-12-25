@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import pg from 'pg';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -146,24 +147,15 @@ function createInitialDb() {
   };
 }
 
-export function readDb() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  }
-  if (!fs.existsSync(DB_PATH)) {
-    const initial = createInitialDb();
-    writeDb(initial);
-    return initial;
-  }
-  const raw = fs.readFileSync(DB_PATH, 'utf-8');
-  const parsed = JSON.parse(raw);
-  if (!parsed.resetTokens) parsed.resetTokens = {};
+function normalizeDb(parsed) {
+  if (!parsed || typeof parsed !== 'object') return createInitialDb();
+  if (!Array.isArray(parsed.users)) parsed.users = [];
+  if (!parsed.sessions) parsed.sessions = {};
   if (!parsed.pendingOtps) parsed.pendingOtps = {};
+  if (!parsed.resetTokens) parsed.resetTokens = {};
+  if (!Array.isArray(parsed.journeys)) parsed.journeys = [];
   if (!parsed.userSagas) parsed.userSagas = {};
-  // Remove legacy fake demo-user if present
-  if (Array.isArray(parsed.users)) {
-    parsed.users = parsed.users.filter((u) => u.id !== 'demo-user' && u.email !== 'demo@gamereco.app');
-  }
+  parsed.users = parsed.users.filter((u) => u.id !== 'demo-user' && u.email !== 'demo@gamereco.app');
   return parsed;
 }
 
@@ -188,8 +180,90 @@ function pruneExpiredRecords(db) {
   }
 }
 
+// --- PostgreSQL Persistent Storage (when DATABASE_URL is configured) ---
+let pgPool = null;
+let memoryStore = null;
+let initPromise = null;
+
+function getPgPool() {
+  if (!process.env.DATABASE_URL) return null;
+  if (!pgPool) {
+    const isLocal = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
+    pgPool = new pg.Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: isLocal ? false : { rejectUnauthorized: false },
+      max: 5,
+    });
+  }
+  return pgPool;
+}
+
+export async function initDb() {
+  if (initPromise) return initPromise;
+  initPromise = (async () => {
+    const pool = getPgPool();
+    if (!pool) return;
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS gamereco_store (
+        id TEXT PRIMARY KEY,
+        payload JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    const res = await pool.query('SELECT payload FROM gamereco_store WHERE id = $1', ['main']);
+    if (res.rows.length > 0 && res.rows[0].payload) {
+      memoryStore = normalizeDb(res.rows[0].payload);
+    } else {
+      memoryStore = createInitialDb();
+      await pool.query(
+        'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
+        ['main', JSON.stringify(memoryStore)]
+      );
+    }
+    console.log('gamereco connected to PostgreSQL persistent database');
+  })();
+  return initPromise;
+}
+
+export function readDb() {
+  if (process.env.DATABASE_URL) {
+    if (!memoryStore) {
+      memoryStore = createInitialDb();
+    }
+    return memoryStore;
+  }
+
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+  if (!fs.existsSync(DB_PATH)) {
+    const initial = createInitialDb();
+    writeDb(initial);
+    return initial;
+  }
+  const raw = fs.readFileSync(DB_PATH, 'utf-8');
+  return normalizeDb(JSON.parse(raw));
+}
+
 export function writeDb(db) {
   pruneExpiredRecords(db);
+
+  if (process.env.DATABASE_URL) {
+    memoryStore = db;
+    const pool = getPgPool();
+    if (pool) {
+      pool
+        .query(
+          'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
+          ['main', JSON.stringify(db)]
+        )
+        .catch((err) => {
+          console.error('PostgreSQL write error:', err?.message);
+        });
+    }
+    return;
+  }
+
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { readDb, writeDb, SEED_JOURNEYS } from './db.js';
+import { readDb, writeDb, initDb, SEED_JOURNEYS } from './db.js';
 import { DEFAULT_SAGAS } from './sagas.js';
 import { validateRealEmail, sendOtpEmail } from './mailer.js';
 import {
@@ -49,6 +49,14 @@ const authRateLimit = createRateLimiter({
 const aiRateLimit = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30, name: 'ai' });
 const apiRateLimit = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 120, name: 'api' });
 
+app.use('/api', async (req, res, next) => {
+  try {
+    await initDb();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 app.use('/api', apiRateLimit);
 
 // Curated offline fallback in case Steam API is unreachable
@@ -1088,10 +1096,17 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'An unexpected error occurred.' });
 });
 
-if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
-    console.log(`gamereco API running on http://localhost:${PORT}`);
-  });
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
+  initDb()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`gamereco API running on http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to initialize database:', err);
+      process.exit(1);
+    });
 }
 
 export default app;

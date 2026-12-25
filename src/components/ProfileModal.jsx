@@ -12,7 +12,7 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6">
       <div
-        className={`relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden ${
+        className={`relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden ${current.auraClass} ${
           isNight
             ? 'bg-[#17171B] border-white/15 text-white'
             : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
@@ -41,7 +41,7 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
                 <img
                   src={current.photo}
                   alt={user.name}
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[#E5A035] shadow-xl"
+                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[#E5A035] shadow-xl ${current.auraClass}`}
                 />
                 <span
                   className={`absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full text-xs font-black shadow-md ${current.badgeClass}`}
@@ -58,7 +58,7 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
                   {user.name}
                 </h2>
                 <p className="text-xs text-white/75 mt-1">
-                  Profile Emblem: <b>{current.gameTitle}</b>
+                  Emblem: <b>{current.gameTitle}</b> • Aura: <span className="font-semibold text-[#E5A035]">{current.auraEffect}</span>
                 </p>
               </div>
             </div>
@@ -153,9 +153,9 @@ export default function ProfileModal({ theme = 'light', user, journeys, onClose 
           {/* Full Rank Evolution Ladder (F -> SSS) */}
           <div>
             <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 mb-3">
-              Rank Photo Evolution (F → SSS Devil Rank)
+              Rank Photo &amp; Aura Evolution (F → E → D → C → B → A → S → SS → SSS)
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {RANK_TIERS.map((tier, idx) => {
                 const unlocked = idx <= currentIdx;
                 const isCurrent = idx === currentIdx;

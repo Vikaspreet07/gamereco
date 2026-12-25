@@ -174,8 +174,18 @@ export default function App() {
       />
       <div className="absolute inset-0 bg-black/25 pointer-events-none" />
 
-      {/* Main White-Bordered Rounded App Frame */}
-      <div className="relative z-10 w-full h-full max-w-[1440px] rounded-[26px] sm:rounded-[34px] border-[3px] sm:border-[4px] border-white/95 shadow-[0_30px_90px_rgba(0,0,0,0.55)] overflow-hidden bg-[#141414]">
+      {/* Ambient Rank Aura Color Screen Glow */}
+      <div
+        className="absolute inset-0 pointer-events-none transition-all duration-1000 opacity-35"
+        style={{
+          background: `radial-gradient(circle at 50% 50%, ${rankInfo.current.auraColor}33 0%, transparent 70%)`,
+        }}
+      />
+
+      {/* Main White-Bordered Rounded App Frame with Animated Rank Aura */}
+      <div
+        className={`relative z-10 w-full h-full max-w-[1440px] rounded-[26px] sm:rounded-[34px] border-[3px] sm:border-[4px] border-white/95 overflow-hidden bg-[#141414] transition-all duration-700 ${rankInfo.current.auraClass}`}
+      >
         {/* Top-Center Signature White Notch */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
           <button
@@ -348,7 +358,7 @@ export default function App() {
                   <img
                     src={rankInfo.current.photo}
                     alt={rankInfo.current.gameTitle}
-                    className="w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414]"
+                    className={`w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414] ${rankInfo.current.auraClass}`}
                   />
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${rankInfo.current.badgeClass}`}>
                     {rankInfo.current.rank}
