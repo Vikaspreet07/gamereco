@@ -284,8 +284,9 @@ app.post('/api/auth/signup', authRateLimit, async (req, res) => {
   const otpCode = String(crypto.randomInt(100000, 1000000));
   const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
 
+  let mailResult;
   try {
-    const mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: cleanName, otpCode });
+    mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: cleanName, otpCode });
     if (!mailResult.sent) {
       return res.status(503).json({ error: mailResult.error });
     }
@@ -304,11 +305,14 @@ app.post('/api/auth/signup', authRateLimit, async (req, res) => {
   };
   writeDb(db);
 
-  logSecurityEvent('AUTH_OTP_SENT', { email: normalizedEmail, ip: req.ip });
+  logSecurityEvent('AUTH_OTP_SENT', { email: normalizedEmail, mode: mailResult.mode, ip: req.ip });
   res.status(202).json({
     otpRequired: true,
     email: normalizedEmail,
-    message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
+    previewUrl: mailResult.previewUrl || undefined,
+    message: mailResult.previewUrl
+      ? `SMTP is not configured yet — open the OTP email preview link below to view your 6-digit code for ${normalizedEmail}.`
+      : `A 6-digit verification code has been sent to ${normalizedEmail}.`,
   });
 });
 
@@ -384,8 +388,9 @@ app.post('/api/auth/signup/resend', authRateLimit, async (req, res) => {
   const otpCode = String(crypto.randomInt(100000, 1000000));
   const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
 
+  let mailResult;
   try {
-    const mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: pending.name, otpCode });
+    mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: pending.name, otpCode });
     if (!mailResult.sent) {
       return res.status(503).json({ error: mailResult.error });
     }
@@ -398,7 +403,13 @@ app.post('/api/auth/signup/resend', authRateLimit, async (req, res) => {
   db.pendingOtps[normalizedEmail].attempts = 0;
   writeDb(db);
 
-  res.json({ ok: true, message: `A new 6-digit OTP has been sent to ${normalizedEmail}.` });
+  res.json({
+    ok: true,
+    previewUrl: mailResult.previewUrl || undefined,
+    message: mailResult.previewUrl
+      ? `A new OTP email is ready — open the preview link below.`
+      : `A new 6-digit OTP has been sent to ${normalizedEmail}.`,
+  });
 });
 
 app.post('/api/auth/login', authRateLimit, (req, res) => {

@@ -10,6 +10,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
+  const [previewUrl, setPreviewUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,6 +25,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         if (res.otpRequired) {
           setEmail(res.email || email);
           setInfoMessage(res.message || 'Enter the 6-digit OTP sent to your email.');
+          setPreviewUrl(res.previewUrl || '');
           setStep('otp');
         } else if (res.token) {
           setStoredToken(res.token);
@@ -63,6 +65,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
     try {
       const res = await api.signupResend(email);
       setInfoMessage(res.message || 'A new 6-digit OTP has been sent to your email.');
+      if (res.previewUrl) setPreviewUrl(res.previewUrl);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -109,8 +112,18 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
               </div>
 
               {infoMessage && (
-                <div className="mb-4 px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 text-xs font-medium">
-                  {infoMessage}
+                <div className="mb-4 px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 text-xs font-medium space-y-1.5">
+                  <div>{infoMessage}</div>
+                  {previewUrl && (
+                    <a
+                      href={previewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block font-bold underline text-[#141414] hover:text-[#E5A035]"
+                    >
+                      Open OTP Email Preview →
+                    </a>
+                  )}
                 </div>
               )}
 

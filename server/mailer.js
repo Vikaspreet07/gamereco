@@ -61,37 +61,53 @@ function escapeHtml(str = '') {
     .replace(/'/g, '&#39;');
 }
 
+let cachedTestAccount = null;
+
 /**
  * Sends a 6-digit verification OTP to the user's real email via SMTP (nodemailer).
+ * Uses configured SMTP env vars in production, or an Ethereal SMTP inbox fallback if SMTP is not yet configured.
  */
 export async function sendOtpEmail({ toEmail, name, otpCode }) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
 
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
-    if (process.env.NODE_ENV === 'test') {
-      return { sent: true, mode: 'test' };
-    }
-    return {
-      sent: false,
-      error:
-        'Email OTP service is not configured on the server yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASS (e.g. Gmail App Password or Resend SMTP) to send real OTP emails.',
-    };
+  if (process.env.NODE_ENV === 'test' && (!SMTP_HOST || !SMTP_USER || !SMTP_PASS)) {
+    return { sent: true, mode: 'test' };
   }
 
-  const port = Number(SMTP_PORT) || 587;
-  const transporter = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: {
-      user: SMTP_USER,
-      pass: SMTP_PASS,
-    },
-  });
+  let transporter;
+  let fromAddress = SMTP_FROM || `gamereco <${SMTP_USER}>`;
+  let isFallback = false;
+
+  if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
+    const port = Number(SMTP_PORT) || 587;
+    transporter = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: {
+        user: SMTP_USER,
+        pass: SMTP_PASS,
+      },
+    });
+  } else {
+    isFallback = true;
+    if (!cachedTestAccount) {
+      cachedTestAccount = await nodemailer.createTestAccount();
+    }
+    transporter = nodemailer.createTransport({
+      host: cachedTestAccount.smtp.host,
+      port: cachedTestAccount.smtp.port,
+      secure: cachedTestAccount.smtp.secure,
+      auth: {
+        user: cachedTestAccount.user,
+        pass: cachedTestAccount.pass,
+      },
+    });
+    fromAddress = `gamereco <${cachedTestAccount.user}>`;
+  }
 
   const safeName = escapeHtml(name);
-  const fromAddress = SMTP_FROM || `gamereco <${SMTP_USER}>`;
-  await transporter.sendMail({
+  const info = await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
     subject: `${otpCode} is your gamereco verification code`,
@@ -108,5 +124,9 @@ export async function sendOtpEmail({ toEmail, name, otpCode }) {
     `,
   });
 
-  return { sent: true, mode: 'smtp' };
+  return {
+    sent: true,
+    mode: isFallback ? 'ethereal' : 'smtp',
+    previewUrl: isFallback ? nodemailer.getTestMessageUrl(info) : null,
+  };
 }
