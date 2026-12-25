@@ -105,4 +105,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ message }),
     }),
+
+  getSagas: () => apiFetch('/api/sagas'),
+  getSagaGuide: (query) => apiFetch(`/api/sagas/guide?q=${encodeURIComponent(query)}`),
+  createSaga: (payload) =>
+    apiFetch('/api/sagas', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  toggleSagaStep: (sagaId, order, completed) =>
+    apiFetch(`/api/sagas/${sagaId}/steps/${order}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ completed }),
+    }),
 };

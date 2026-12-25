@@ -142,6 +142,7 @@ function createInitialDb() {
     pendingOtps: {},
     resetTokens: {},
     journeys: [],
+    userSagas: {},
   };
 }
 
@@ -158,6 +159,7 @@ export function readDb() {
   const parsed = JSON.parse(raw);
   if (!parsed.resetTokens) parsed.resetTokens = {};
   if (!parsed.pendingOtps) parsed.pendingOtps = {};
+  if (!parsed.userSagas) parsed.userSagas = {};
   // Remove legacy fake demo-user if present
   if (Array.isArray(parsed.users)) {
     parsed.users = parsed.users.filter((u) => u.id !== 'demo-user' && u.email !== 'demo@gamereco.app');

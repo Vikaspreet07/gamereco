@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readDb, writeDb, SEED_JOURNEYS } from './db.js';
+import { DEFAULT_SAGAS } from './sagas.js';
 import { validateRealEmail, sendOtpEmail } from './mailer.js';
 import {
   parseCookies,
@@ -727,6 +728,125 @@ app.get('/api/journeys', (req, res) => {
     .filter((j) => j.userId === user.id)
     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
   res.json({ journeys, isDemo: false });
+});
+
+// --- COMPLETE JOURNEY FOLDERS (SAGAS) ROUTES ---
+
+function getUserSagasList(db, userId) {
+  if (!userId) return DEFAULT_SAGAS;
+  if (!db.userSagas[userId]) {
+    db.userSagas[userId] = structuredClone(DEFAULT_SAGAS);
+    writeDb(db);
+  }
+  return db.userSagas[userId];
+}
+
+app.get('/api/sagas', (req, res) => {
+  const user = getAuthUser(req);
+  const db = readDb();
+  const sagas = getUserSagasList(db, user?.id || null);
+  res.json({ sagas });
+});
+
+app.get('/api/sagas/guide', async (req, res) => {
+  const q = clampString(req.query.q || '', 100);
+  if (!q) {
+    return res.json({ guide: DEFAULT_SAGAS[0], source: 'curated' });
+  }
+  const lower = q.toLowerCase();
+  const matched = DEFAULT_SAGAS.find(
+    (s) => s.title.toLowerCase().includes(lower) || s.steps.some((st) => st.title.toLowerCase().includes(lower))
+  );
+  if (matched) {
+    return res.json({ guide: matched, source: 'curated' });
+  }
+
+  // Build a step-by-step starter guide from Steam Search results
+  try {
+    const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`;
+    const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
+    if (resp.ok) {
+      const data = await resp.json();
+      const items = (data.items || []).slice(0, 8);
+      if (items.length > 0) {
+        const steps = items.map((item, idx) => ({
+          order: idx + 1,
+          title: item.name,
+          hours: 20,
+          steamAppId: item.id,
+          completed: false,
+        }));
+        return res.json({
+          guide: {
+            id: `saga-search-${Date.now()}`,
+            title: `${q} — Story Play Order`,
+            subtitle: `Step-by-step starter guide generated from ${items.length} matching titles.`,
+            howToStart: `Start with Step 1 (${items[0].name}) and work your way down the list, checking off each title as you finish.`,
+            coverImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${items[0].id}/header.jpg`,
+            steps,
+          },
+          source: 'steam',
+        });
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  return res.json({ guide: DEFAULT_SAGAS[0], source: 'curated' });
+});
+
+app.post('/api/sagas', requireAuth, (req, res) => {
+  const user = req.auth.user;
+  const body = req.body || {};
+  const cleanTitle = clampString(body.title, 120);
+  if (!cleanTitle || !Array.isArray(body.steps) || body.steps.length === 0) {
+    return res.status(400).json({ error: 'Saga title and at least one game step are required.' });
+  }
+  if (!isValidHttpUrl(body.coverImage)) {
+    return res.status(400).json({ error: 'Cover image must be a valid http(s) URL.' });
+  }
+
+  const db = readDb();
+  const sagas = getUserSagasList(db, user.id);
+  const newSaga = {
+    id: `saga-${crypto.randomUUID()}`,
+    title: cleanTitle,
+    subtitle: clampString(body.subtitle, 220) || 'Custom complete story journey folder.',
+    howToStart: clampString(body.howToStart, 350) || `Start with Step 1 and play in order.`,
+    coverImage:
+      clampString(body.coverImage, 600) ||
+      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2208920/header.jpg',
+    steps: body.steps.slice(0, 30).map((s, idx) => ({
+      order: idx + 1,
+      title: clampString(s.title, 120) || `Game ${idx + 1}`,
+      hours: Math.min(500, Math.max(1, Number(s.hours) || 15)),
+      steamAppId: Number.isFinite(Number(s.steamAppId)) ? Number(s.steamAppId) : null,
+      completed: Boolean(s.completed),
+    })),
+  };
+
+  sagas.unshift(newSaga);
+  db.userSagas[user.id] = sagas;
+  writeDb(db);
+  res.status(201).json({ saga: newSaga });
+});
+
+app.patch('/api/sagas/:id/steps/:order', requireAuth, (req, res) => {
+  const user = req.auth.user;
+  const orderNum = Number(req.params.order);
+  const db = readDb();
+  const sagas = getUserSagasList(db, user.id);
+  const saga = sagas.find((s) => s.id === req.params.id);
+  if (!saga) return res.status(404).json({ error: 'Saga folder not found.' });
+
+  const step = saga.steps.find((st) => st.order === orderNum);
+  if (!step) return res.status(404).json({ error: 'Step not found.' });
+
+  step.completed = typeof req.body?.completed === 'boolean' ? req.body.completed : !step.completed;
+  db.userSagas[user.id] = sagas;
+  writeDb(db);
+  res.json({ saga });
 });
 
 app.post('/api/journeys', requireAuth, (req, res) => {

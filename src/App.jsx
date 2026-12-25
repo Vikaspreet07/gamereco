@@ -14,14 +14,17 @@ import {
   Moon,
   Library,
   Compass,
+  FolderKanban,
 } from 'lucide-react';
 import { api, getStoredToken, setStoredToken } from './api';
+import { getProfileAvatarForName } from './utils/profileAvatar';
 import AuthModal from './components/AuthModal';
 import AddJourneyModal from './components/AddJourneyModal';
 import JourneyDetailModal from './components/JourneyDetailModal';
 import JourneyHub from './components/JourneyHub';
 import WelcomeView from './components/WelcomeView';
 import LibraryView from './components/LibraryView';
+import SagasView from './components/SagasView';
 import AiAssistant from './components/AiAssistant';
 
 const STATUS_ICON = {
@@ -266,6 +269,23 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setViewMode('sagas')}
+              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                viewMode === 'sagas'
+                  ? isLightHeader
+                    ? 'bg-[#141414] text-white'
+                    : 'bg-white text-[#141414] shadow-xs'
+                  : isLightHeader
+                  ? 'text-[#141414]/70 hover:text-[#141414]'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <FolderKanban className="w-3.5 h-3.5 text-[#E5A035]" />
+              <span className="hidden sm:inline">Sagas</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setViewMode(viewMode === 'hub' ? 'hero' : 'hub')}
               className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
                 viewMode === 'hub'
@@ -309,13 +329,18 @@ export default function App() {
 
             {user ? (
               <div
-                className={`flex items-center gap-1.5 p-1 pl-3 rounded-full backdrop-blur-md border ${
+                className={`flex items-center gap-2 p-1 pl-1.5 rounded-full backdrop-blur-md border ${
                   isLightHeader
                     ? 'bg-white border-black/10 text-[#141414]'
                     : 'bg-black/35 border-white/15 text-white'
                 }`}
               >
-                <User className="w-3.5 h-3.5 text-[#E5A035]" />
+                <img
+                  src={getProfileAvatarForName(user.name)}
+                  alt={user.name}
+                  className="w-7 h-7 rounded-full object-cover border border-[#E5A035] bg-[#141414]"
+                  title={`${user.name} — Game Profile Avatar`}
+                />
                 <span className="text-xs font-semibold max-w-[100px] truncate hidden md:inline">
                   {user.name}
                 </span>
@@ -372,6 +397,19 @@ export default function App() {
             journeys={journeys}
             onSelectJourney={(g) => setDetailJourney(g)}
             onOpenAdd={() => setShowAddModal(true)}
+          />
+        ) : viewMode === 'sagas' ? (
+          /* VIEW 3: COMPLETE JOURNEY FOLDERS (SAGAS) */
+          <SagasView
+            theme={theme}
+            isAuthenticated={Boolean(user)}
+            onRequireAuth={() => setAuthModal('signup')}
+            onStartStepGame={(newJourney) => {
+              setJourneys((prev) => [newJourney, ...prev]);
+              setActiveId(newJourney.id);
+              setViewMode('hero');
+              setStatusFilter('playing');
+            }}
           />
         ) : viewMode === 'hub' ? (
           /* VIEW 3: HUB (Light or Night Canvas) */
