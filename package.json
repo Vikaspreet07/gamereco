@@ -9,7 +9,8 @@
     "start": "node server/index.js",
     "client": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:security": "node --test tests/security.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

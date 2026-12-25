@@ -137,40 +137,50 @@ const SEED_JOURNEYS = [
 ];
 
 function createInitialDb() {
-  const passwordHash = bcrypt.hashSync('demo1234', 10);
+  const passwordHash = bcrypt.hashSync('demo1234', 12);
   return {
     users: [
       {
         id: 'demo-user',
         name: 'Aiden Mercer',
         email: 'demo@gamereco.app',
+        role: 'user',
+        mfaEnabled: false,
+        mfaSecret: null,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
         passwordHash,
         createdAt: '2026-12-01T09:00:00.000Z',
       },
     ],
     sessions: {},
+    resetTokens: {},
     journeys: SEED_JOURNEYS,
   };
 }
 
 export function readDb() {
   if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
   if (!fs.existsSync(DB_PATH)) {
     const initial = createInitialDb();
-    fs.writeFileSync(DB_PATH, JSON.stringify(initial, null, 2), 'utf-8');
+    writeDb(initial);
     return initial;
   }
   const raw = fs.readFileSync(DB_PATH, 'utf-8');
-  return JSON.parse(raw);
+  const parsed = JSON.parse(raw);
+  if (!parsed.resetTokens) parsed.resetTokens = {};
+  return parsed;
 }
 
 export function writeDb(db) {
   if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf-8');
+  const tmpPath = `${DB_PATH}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  fs.renameSync(tmpPath, DB_PATH);
 }
 
 export { SEED_JOURNEYS };

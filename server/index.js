@@ -4,6 +4,19 @@ import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readDb, writeDb, SEED_JOURNEYS } from './db.js';
+import {
+  parseCookies,
+  createRateLimiter,
+  securityHeadersMiddleware,
+  corsMiddleware,
+  csrfProtection,
+  isValidHttpUrl,
+  clampString,
+  generateTotpSecret,
+  verifyTotpCode,
+  logSecurityEvent,
+  readRecentSecurityEvents,
+} from './security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,39 +24,26 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.RENDER);
+const IS_PROD =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.RENDER);
+
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SESSION_IDLE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Security headers
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  if (IS_PROD) {
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  }
-  next();
-});
+app.use(securityHeadersMiddleware(IS_PROD));
+app.use(corsMiddleware());
+app.use(express.json({ limit: '512kb' }));
+app.use(csrfProtection);
 
-app.use(express.json({ limit: '1mb' }));
+// Endpoint-specific rate limiters
+const authRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 15, name: 'auth' });
+const aiRateLimit = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30, name: 'ai' });
+const apiRateLimit = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 120, name: 'api' });
 
-// Simple sliding-window rate limiter for auth routes (15 attempts / 15 min per IP)
-const authAttempts = new Map();
-function authRateLimit(req, res, next) {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  const now = Date.now();
-  const windowMs = 15 * 60 * 1000;
-  const recent = (authAttempts.get(ip) || []).filter((ts) => now - ts < windowMs);
-  if (recent.length >= 15) {
-    return res.status(429).json({ error: 'Too many attempts. Please try again in a few minutes.' });
-  }
-  recent.push(now);
-  authAttempts.set(ip, recent);
-  next();
-}
+app.use('/api', apiRateLimit);
 
 // Curated offline fallback in case Steam API is unreachable
 const FALLBACK_CATALOG = [
@@ -52,7 +52,8 @@ const FALLBACK_CATALOG = [
     title: "Assassin's Creed Shadows",
     coverImage: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3159330/header.jpg',
     heroImage: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3159330/header.jpg',
-    description: 'Experience an intertwined story of Naoe, an adept shinobi Assassin, and Yasuke, a powerful samurai in feudal Japan.',
+    description:
+      'Experience an intertwined story of Naoe, an adept shinobi Assassin, and Yasuke, a powerful samurai in feudal Japan.',
     developer: 'Ubisoft Quebec',
     genre: 'Action Adventure',
     releaseDate: 'Mar 20, 2025',
@@ -76,7 +77,8 @@ const FALLBACK_CATALOG = [
     title: "Assassin's Creed Odyssey",
     coverImage: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/812140/header.jpg',
     heroImage: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/812140/header.jpg',
-    description: 'Choose your fate in Assassin’s Creed Odyssey. From outcast to living legend, embark on an odyssey in Ancient Greece.',
+    description:
+      'Choose your fate in Assassin’s Creed Odyssey. From outcast to living legend, embark on an odyssey in Ancient Greece.',
     developer: 'Ubisoft Quebec',
     genre: 'Action RPG',
     releaseDate: 'Oct 5, 2018',
@@ -109,29 +111,32 @@ const FALLBACK_CATALOG = [
   },
 ];
 
-function parseCookies(req) {
-  const header = req.headers.cookie || '';
-  const cookies = {};
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx > -1) {
-      const key = part.slice(0, idx).trim();
-      const val = decodeURIComponent(part.slice(idx + 1).trim());
-      cookies[key] = val;
-    }
-  }
-  return cookies;
+function isHttpsRequest(req) {
+  return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
 }
 
 function setSessionCookie(req, res, token) {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const secure = isHttpsRequest(req);
   res.cookie('gamereco_session', token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: Boolean(isHttps),
+    secure,
     path: '/',
-    maxAge: 30 * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_MAX_AGE_MS,
   });
+}
+
+function ensureCsrfCookie(req, res) {
+  const cookies = parseCookies(req);
+  const csrfToken = cookies.gamereco_csrf || crypto.randomBytes(24).toString('hex');
+  res.cookie('gamereco_csrf', csrfToken, {
+    httpOnly: false,
+    sameSite: 'lax',
+    secure: isHttpsRequest(req),
+    path: '/',
+    maxAge: SESSION_MAX_AGE_MS,
+  });
+  return csrfToken;
 }
 
 function getAuthToken(req) {
@@ -143,63 +148,200 @@ function getAuthToken(req) {
   return cookies.gamereco_session || null;
 }
 
-function getAuthUser(req) {
+function createSessionRecord(user, mfaVerified = false) {
+  const now = Date.now();
+  return {
+    userId: user.id,
+    createdAt: now,
+    lastActiveAt: now,
+    expiresAt: now + SESSION_MAX_AGE_MS,
+    mfaVerified,
+  };
+}
+
+function getAuthContext(req) {
   const token = getAuthToken(req);
   if (!token) return null;
   const db = readDb();
-  const userId = db.sessions[token];
-  if (!userId) return null;
-  const user = db.users.find((u) => u.id === userId);
-  return user ? { id: user.id, name: user.name, email: user.email, token } : null;
+  const rawSession = db.sessions[token];
+  if (!rawSession) return null;
+
+  // Support both legacy string sessions and structured expiring sessions
+  const session =
+    typeof rawSession === 'string'
+      ? { userId: rawSession, createdAt: Date.now(), lastActiveAt: Date.now(), expiresAt: Date.now() + SESSION_MAX_AGE_MS, mfaVerified: false }
+      : rawSession;
+
+  const now = Date.now();
+  if (now > session.expiresAt || now - session.lastActiveAt > SESSION_IDLE_MS) {
+    delete db.sessions[token];
+    writeDb(db);
+    return null;
+  }
+
+  const user = db.users.find((u) => u.id === session.userId);
+  if (!user) return null;
+
+  // Refresh sliding idle timestamp if > 5 minutes old
+  if (now - session.lastActiveAt > 5 * 60 * 1000) {
+    db.sessions[token] = { ...session, lastActiveAt: now };
+    writeDb(db);
+  }
+
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role || 'user',
+      mfaEnabled: Boolean(user.mfaEnabled),
+      token,
+    },
+    session,
+  };
+}
+
+function getAuthUser(req) {
+  return getAuthContext(req)?.user || null;
+}
+
+function requireAuth(req, res, next) {
+  const ctx = getAuthContext(req);
+  if (!ctx) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  req.auth = ctx;
+  next();
+}
+
+function requireRole(role) {
+  return function roleGuard(req, res, next) {
+    const ctx = req.auth || getAuthContext(req);
+    if (!ctx) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    if (ctx.user.role !== role) {
+      logSecurityEvent('ACCESS_DENIED', { userId: ctx.user.id, requiredRole: role, path: req.path });
+      return res.status(403).json({ error: 'Insufficient permissions.' });
+    }
+    if (role === 'admin' && (!ctx.user.mfaEnabled || !ctx.session.mfaVerified)) {
+      logSecurityEvent('ADMIN_MFA_REQUIRED', { userId: ctx.user.id, path: req.path });
+      return res.status(403).json({ error: 'Administrator actions require MFA verification.' });
+    }
+    req.auth = ctx;
+    next();
+  };
 }
 
 function sanitizeUser(user) {
-  return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role || 'user',
+    mfaEnabled: Boolean(user.mfaEnabled),
+    createdAt: user.createdAt,
+  };
 }
 
-// --- AUTH ROUTES ---
+// --- AUTH & SECURITY ROUTES ---
+
+app.get('/api/auth/csrf', (req, res) => {
+  const csrfToken = ensureCsrfCookie(req, res);
+  res.json({ csrfToken });
+});
 
 app.post('/api/auth/signup', authRateLimit, (req, res) => {
   const { name, email, password } = req.body || {};
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!name?.trim() || !emailRegex.test(String(email || '').trim()) || !password || password.length < 6) {
-    return res.status(400).json({ error: 'Name, valid email, and password (6+ chars) are required.' });
+  const cleanName = clampString(name, 80);
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+
+  if (!cleanName || !emailRegex.test(normalizedEmail) || !password || String(password).length < 6 || String(password).length > 128) {
+    return res.status(400).json({ error: 'Name, valid email, and password (6-128 chars) are required.' });
   }
-  const normalizedEmail = email.trim().toLowerCase();
+
   const db = readDb();
   if (db.users.some((u) => u.email === normalizedEmail)) {
     return res.status(409).json({ error: 'An account with this email already exists.' });
   }
+
   const user = {
     id: `user-${crypto.randomUUID()}`,
-    name: name.trim(),
+    name: cleanName,
     email: normalizedEmail,
-    passwordHash: bcrypt.hashSync(password, 10),
+    role: 'user',
+    mfaEnabled: false,
+    mfaSecret: null,
+    failedLoginAttempts: 0,
+    lockedUntil: null,
+    passwordHash: bcrypt.hashSync(String(password), 12),
     createdAt: new Date().toISOString(),
   };
-  const token = crypto.randomBytes(24).toString('hex');
+
+  const token = crypto.randomBytes(32).toString('hex');
   db.users.push(user);
-  db.sessions[token] = user.id;
+  db.sessions[token] = createSessionRecord(user, false);
   writeDb(db);
+
   setSessionCookie(req, res, token);
+  ensureCsrfCookie(req, res);
+  logSecurityEvent('AUTH_SIGNUP', { userId: user.id, ip: req.ip });
   res.status(201).json({ token, user: sanitizeUser(user) });
 });
 
 app.post('/api/auth/login', authRateLimit, (req, res) => {
-  const { email, password } = req.body || {};
+  const { email, password, mfaCode } = req.body || {};
   if (!email?.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
-  const normalizedEmail = email.trim().toLowerCase();
+
+  const normalizedEmail = String(email).trim().toLowerCase();
   const db = readDb();
-  const user = db.users.find((u) => u.email === normalizedEmail);
-  if (!user || !bcrypt.compareSync(password, user.passwordHash)) {
+  const userIdx = db.users.findIndex((u) => u.email === normalizedEmail);
+  const user = userIdx >= 0 ? db.users[userIdx] : null;
+
+  if (user?.lockedUntil && Date.now() < user.lockedUntil) {
+    logSecurityEvent('AUTH_LOCKED_ATTEMPT', { userId: user.id, ip: req.ip });
+    return res.status(423).json({ error: 'Account temporarily locked due to failed attempts. Try again later.' });
+  }
+
+  if (!user || !bcrypt.compareSync(String(password), user.passwordHash)) {
+    if (user) {
+      const attempts = (user.failedLoginAttempts || 0) + 1;
+      db.users[userIdx].failedLoginAttempts = attempts;
+      if (attempts >= 5) {
+        db.users[userIdx].lockedUntil = Date.now() + 5 * 60 * 1000;
+        logSecurityEvent('AUTH_ACCOUNT_LOCKED', { userId: user.id, ip: req.ip });
+      }
+      writeDb(db);
+    }
+    logSecurityEvent('AUTH_LOGIN_FAILED', { email: normalizedEmail, ip: req.ip });
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
-  const token = crypto.randomBytes(24).toString('hex');
-  db.sessions[token] = user.id;
+
+  // Enforce MFA if enabled
+  let mfaVerified = false;
+  if (user.mfaEnabled && user.mfaSecret) {
+    if (!mfaCode) {
+      return res.status(403).json({ error: 'MFA verification code required.', mfaRequired: true });
+    }
+    if (!verifyTotpCode(user.mfaSecret, mfaCode)) {
+      logSecurityEvent('MFA_FAILED', { userId: user.id, ip: req.ip });
+      return res.status(401).json({ error: 'Invalid MFA verification code.', mfaRequired: true });
+    }
+    mfaVerified = true;
+  }
+
+  db.users[userIdx].failedLoginAttempts = 0;
+  db.users[userIdx].lockedUntil = null;
+  const token = crypto.randomBytes(32).toString('hex');
+  db.sessions[token] = createSessionRecord(user, mfaVerified);
   writeDb(db);
+
   setSessionCookie(req, res, token);
+  ensureCsrfCookie(req, res);
+  logSecurityEvent('AUTH_LOGIN_SUCCESS', { userId: user.id, mfaVerified, ip: req.ip });
   res.json({ token, user: sanitizeUser(user) });
 });
 
@@ -207,17 +349,157 @@ app.post('/api/auth/logout', (req, res) => {
   const token = getAuthToken(req);
   if (token) {
     const db = readDb();
+    const userId = typeof db.sessions[token] === 'string' ? db.sessions[token] : db.sessions[token]?.userId;
     delete db.sessions[token];
     writeDb(db);
+    if (userId) logSecurityEvent('AUTH_LOGOUT', { userId, ip: req.ip });
   }
   res.clearCookie('gamereco_session', { path: '/' });
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/logout-all', requireAuth, (req, res) => {
+  const userId = req.auth.user.id;
+  const db = readDb();
+  for (const [tok, sess] of Object.entries(db.sessions)) {
+    const sessUserId = typeof sess === 'string' ? sess : sess?.userId;
+    if (sessUserId === userId) {
+      delete db.sessions[tok];
+    }
+  }
+  writeDb(db);
+  res.clearCookie('gamereco_session', { path: '/' });
+  logSecurityEvent('AUTH_LOGOUT_ALL', { userId, ip: req.ip });
   res.json({ ok: true });
 });
 
 app.get('/api/auth/me', (req, res) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Not authenticated' });
-  res.json({ user: { id: user.id, name: user.name, email: user.email } });
+  ensureCsrfCookie(req, res);
+  res.json({
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      mfaEnabled: user.mfaEnabled,
+    },
+  });
+});
+
+// --- MFA (TOTP) ROUTES ---
+
+app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
+  const db = readDb();
+  const idx = db.users.findIndex((u) => u.id === req.auth.user.id);
+  if (idx === -1) return res.status(404).json({ error: 'User not found.' });
+
+  const secret = generateTotpSecret();
+  db.users[idx].mfaSecret = secret;
+  writeDb(db);
+
+  const label = encodeURIComponent(`gamereco:${db.users[idx].email}`);
+  const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=gamereco`;
+  logSecurityEvent('MFA_SETUP_INITIATED', { userId: req.auth.user.id, ip: req.ip });
+  res.json({ secret, otpauthUrl });
+});
+
+app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
+  const { code } = req.body || {};
+  const db = readDb();
+  const idx = db.users.findIndex((u) => u.id === req.auth.user.id);
+  if (idx === -1 || !db.users[idx].mfaSecret) {
+    return res.status(400).json({ error: 'Run MFA setup first.' });
+  }
+  if (!verifyTotpCode(db.users[idx].mfaSecret, code)) {
+    logSecurityEvent('MFA_ENABLE_FAILED', { userId: req.auth.user.id, ip: req.ip });
+    return res.status(400).json({ error: 'Invalid 6-digit verification code.' });
+  }
+  db.users[idx].mfaEnabled = true;
+  if (db.sessions[req.auth.user.token] && typeof db.sessions[req.auth.user.token] === 'object') {
+    db.sessions[req.auth.user.token].mfaVerified = true;
+  }
+  writeDb(db);
+  logSecurityEvent('MFA_ENABLED', { userId: req.auth.user.id, ip: req.ip });
+  res.json({ ok: true, mfaEnabled: true });
+});
+
+app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
+  const { code } = req.body || {};
+  const db = readDb();
+  const idx = db.users.findIndex((u) => u.id === req.auth.user.id);
+  if (idx === -1 || !db.users[idx].mfaEnabled) {
+    return res.status(400).json({ error: 'MFA is not enabled.' });
+  }
+  if (!verifyTotpCode(db.users[idx].mfaSecret, code)) {
+    return res.status(400).json({ error: 'Invalid 6-digit verification code.' });
+  }
+  db.users[idx].mfaEnabled = false;
+  db.users[idx].mfaSecret = null;
+  writeDb(db);
+  logSecurityEvent('MFA_DISABLED', { userId: req.auth.user.id, ip: req.ip });
+  res.json({ ok: true, mfaEnabled: false });
+});
+
+// --- PASSWORD RESET FLOW ---
+
+app.post('/api/auth/password-reset/request', authRateLimit, (req, res) => {
+  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
+  const db = readDb();
+  const user = db.users.find((u) => u.email === normalizedEmail);
+  if (user) {
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    db.resetTokens[tokenHash] = {
+      userId: user.id,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    };
+    writeDb(db);
+    logSecurityEvent('PASSWORD_RESET_REQUESTED', { userId: user.id, ip: req.ip });
+  }
+  // Always return generic response to prevent account enumeration
+  res.json({ ok: true, message: 'If that email exists, a reset instruction has been issued.' });
+});
+
+app.post('/api/auth/password-reset/confirm', authRateLimit, (req, res) => {
+  const { token, newPassword } = req.body || {};
+  if (!token || !newPassword || String(newPassword).length < 6 || String(newPassword).length > 128) {
+    return res.status(400).json({ error: 'Valid reset token and password (6+ chars) are required.' });
+  }
+  const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
+  const db = readDb();
+  const record = db.resetTokens[tokenHash];
+  if (!record || Date.now() > record.expiresAt) {
+    return res.status(400).json({ error: 'Reset token is invalid or expired.' });
+  }
+
+  const userIdx = db.users.findIndex((u) => u.id === record.userId);
+  if (userIdx === -1) {
+    return res.status(400).json({ error: 'Reset token is invalid.' });
+  }
+
+  db.users[userIdx].passwordHash = bcrypt.hashSync(String(newPassword), 12);
+  db.users[userIdx].failedLoginAttempts = 0;
+  db.users[userIdx].lockedUntil = null;
+  delete db.resetTokens[tokenHash];
+
+  // Revoke all active sessions on password reset
+  for (const [tok, sess] of Object.entries(db.sessions)) {
+    const sessUserId = typeof sess === 'string' ? sess : sess?.userId;
+    if (sessUserId === record.userId) delete db.sessions[tok];
+  }
+  writeDb(db);
+  logSecurityEvent('PASSWORD_RESET_COMPLETED', { userId: record.userId, ip: req.ip });
+  res.json({ ok: true });
+});
+
+// --- ADMIN SECURITY AUDIT ROUTE (RBAC + MFA REQUIRED) ---
+
+app.get('/api/admin/security-events', requireAuth, requireRole('admin'), (req, res) => {
+  const events = readRecentSecurityEvents(100);
+  logSecurityEvent('ADMIN_ACTION', { userId: req.auth.user.id, action: 'view_security_events' });
+  res.json({ events });
 });
 
 // --- LIVE GAME SEARCH & DETAILS (Steam Store API + Fallback) ---
@@ -234,11 +516,14 @@ function stripHtml(html = '') {
 }
 
 async function fetchSteamAppDetails(appId) {
-  const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english`;
+  const cleanId = String(appId || '').trim();
+  if (!/^\d{1,10}$/.test(cleanId)) return null;
+
+  const url = `https://store.steampowered.com/api/appdetails?appids=${cleanId}&l=english`;
   const resp = await fetch(url);
   if (!resp.ok) return null;
   const json = await resp.json();
-  const entry = json?.[String(appId)];
+  const entry = json?.[cleanId];
   if (!entry?.success || !entry?.data) return null;
   const d = entry.data;
   const platforms = [];
@@ -247,14 +532,14 @@ async function fetchSteamAppDetails(appId) {
   if (d.platforms?.linux) platforms.push('Linux');
 
   return {
-    steamAppId: Number(appId),
+    steamAppId: Number(cleanId),
     title: d.name,
-    coverImage: d.header_image || `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+    coverImage: d.header_image || `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${cleanId}/header.jpg`,
     heroImage:
       d.screenshots?.[0]?.path_full ||
       d.background_raw ||
       d.header_image ||
-      `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`,
+      `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${cleanId}/header.jpg`,
     screenshots: (d.screenshots || []).slice(0, 4).map((s) => s.path_full),
     description: stripHtml(d.short_description || ''),
     developer: (d.developers || []).join(', ') || 'Unknown Studio',
@@ -267,7 +552,7 @@ async function fetchSteamAppDetails(appId) {
 }
 
 app.get('/api/games/search', async (req, res) => {
-  const q = String(req.query.q || '').trim();
+  const q = clampString(req.query.q || '', 100);
   if (!q) {
     return res.json({ results: FALLBACK_CATALOG });
   }
@@ -278,7 +563,6 @@ app.get('/api/games/search', async (req, res) => {
     const data = await resp.json();
     const items = (data.items || []).slice(0, 8);
 
-    // Enrich top 5 with full details in parallel so descriptions, genres, and original photos appear immediately
     const enriched = await Promise.all(
       items.map(async (item, idx) => {
         if (idx < 5) {
@@ -313,7 +597,10 @@ app.get('/api/games/search', async (req, res) => {
 });
 
 app.get('/api/games/details/:appId', async (req, res) => {
-  const appId = req.params.appId;
+  const appId = String(req.params.appId || '').trim();
+  if (!/^\d{1,10}$/.test(appId)) {
+    return res.status(400).json({ error: 'Invalid game appId.' });
+  }
   try {
     const details = await fetchSteamAppDetails(appId);
     if (!details) return res.status(404).json({ error: 'Game details not found' });
@@ -329,7 +616,6 @@ app.get('/api/journeys', (req, res) => {
   const user = getAuthUser(req);
   const db = readDb();
   if (!user) {
-    // Showcase mode for unauthenticated visitors
     return res.json({ journeys: SEED_JOURNEYS, isDemo: true });
   }
   const journeys = db.journeys
@@ -338,44 +624,48 @@ app.get('/api/journeys', (req, res) => {
   res.json({ journeys, isDemo: false });
 });
 
-app.post('/api/journeys', (req, res) => {
-  const user = getAuthUser(req);
-  if (!user) {
-    return res.status(401).json({ error: 'Please log in or sign up to save your game journey.' });
-  }
+app.post('/api/journeys', requireAuth, (req, res) => {
+  const user = req.auth.user;
   const body = req.body || {};
-  if (!body.title?.trim()) {
+  const cleanTitle = clampString(body.title, 140);
+  if (!cleanTitle) {
     return res.status(400).json({ error: 'Game title is required.' });
+  }
+  if (!isValidHttpUrl(body.coverImage) || !isValidHttpUrl(body.heroImage)) {
+    return res.status(400).json({ error: 'Cover and hero images must be valid http(s) URLs.' });
   }
 
   const now = new Date().toISOString();
   const status = ['playing', 'played', 'upcoming'].includes(body.status) ? body.status : 'upcoming';
+  const coverImage = clampString(body.coverImage, 600);
+  const heroImage = clampString(body.heroImage, 600) || coverImage;
+
   const journey = {
     id: `journey-${crypto.randomUUID()}`,
     userId: user.id,
-    steamAppId: body.steamAppId || null,
-    title: body.title.trim(),
+    steamAppId: Number.isFinite(Number(body.steamAppId)) ? Number(body.steamAppId) : null,
+    title: cleanTitle,
     status,
-    coverImage: body.coverImage || '',
-    heroImage: body.heroImage || body.coverImage || '',
-    description: body.description?.trim() || '',
-    personalNotes: body.personalNotes?.trim() || '',
-    platform: body.platform?.trim() || 'PC',
-    genre: body.genre?.trim() || 'Action',
-    developer: body.developer?.trim() || '',
-    releaseDate: body.releaseDate?.trim() || '',
-    hoursPlayed: Number(body.hoursPlayed) || 0,
+    coverImage,
+    heroImage,
+    description: clampString(body.description, 1000),
+    personalNotes: clampString(body.personalNotes, 1000),
+    platform: clampString(body.platform, 80) || 'PC',
+    genre: clampString(body.genre, 80) || 'Action',
+    developer: clampString(body.developer, 120),
+    releaseDate: clampString(body.releaseDate, 40),
+    hoursPlayed: Math.min(100000, Math.max(0, Number(body.hoursPlayed) || 0)),
     progress: status === 'played' ? 100 : Math.min(100, Math.max(0, Number(body.progress) || 0)),
     rating: Math.min(5, Math.max(0, Number(body.rating) || 0)),
-    metacritic: body.metacritic ? Number(body.metacritic) : null,
+    metacritic: Number.isFinite(Number(body.metacritic)) ? Number(body.metacritic) : null,
     logs: body.initialLog?.trim()
       ? [
           {
             id: `log-${crypto.randomUUID()}`,
             date: now.slice(0, 10),
             title: 'Journey Started',
-            note: body.initialLog.trim(),
-            hoursAdded: Number(body.hoursPlayed) || 0,
+            note: clampString(body.initialLog, 600),
+            hoursAdded: Math.min(1000, Math.max(0, Number(body.hoursPlayed) || 0)),
           },
         ]
       : [],
@@ -389,31 +679,38 @@ app.post('/api/journeys', (req, res) => {
   res.status(201).json({ journey });
 });
 
-app.patch('/api/journeys/:id', (req, res) => {
-  const user = getAuthUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-
+app.patch('/api/journeys/:id', requireAuth, (req, res) => {
+  const user = req.auth.user;
   const db = readDb();
   const idx = db.journeys.findIndex((j) => j.id === req.params.id && j.userId === user.id);
   if (idx === -1) return res.status(404).json({ error: 'Journey not found.' });
 
-  const allowed = [
-    'status',
-    'description',
-    'personalNotes',
-    'platform',
-    'hoursPlayed',
-    'progress',
-    'rating',
-    'coverImage',
-    'heroImage',
-  ];
-  const updated = { ...db.journeys[idx], updatedAt: new Date().toISOString() };
-  for (const key of allowed) {
-    if (req.body[key] !== undefined) {
-      updated[key] = req.body[key];
-    }
+  if (
+    (req.body.coverImage !== undefined && !isValidHttpUrl(req.body.coverImage)) ||
+    (req.body.heroImage !== undefined && !isValidHttpUrl(req.body.heroImage))
+  ) {
+    return res.status(400).json({ error: 'Cover and hero images must be valid http(s) URLs.' });
   }
+
+  const updated = { ...db.journeys[idx], updatedAt: new Date().toISOString() };
+  if (req.body.status !== undefined && ['playing', 'played', 'upcoming'].includes(req.body.status)) {
+    updated.status = req.body.status;
+  }
+  if (req.body.description !== undefined) updated.description = clampString(req.body.description, 1000);
+  if (req.body.personalNotes !== undefined) updated.personalNotes = clampString(req.body.personalNotes, 1000);
+  if (req.body.platform !== undefined) updated.platform = clampString(req.body.platform, 80);
+  if (req.body.hoursPlayed !== undefined) {
+    updated.hoursPlayed = Math.min(100000, Math.max(0, Number(req.body.hoursPlayed) || 0));
+  }
+  if (req.body.progress !== undefined) {
+    updated.progress = Math.min(100, Math.max(0, Number(req.body.progress) || 0));
+  }
+  if (req.body.rating !== undefined) {
+    updated.rating = Math.min(5, Math.max(0, Number(req.body.rating) || 0));
+  }
+  if (req.body.coverImage !== undefined) updated.coverImage = clampString(req.body.coverImage, 600);
+  if (req.body.heroImage !== undefined) updated.heroImage = clampString(req.body.heroImage, 600);
+
   if (updated.status === 'played' && req.body.progress === undefined) {
     updated.progress = 100;
   }
@@ -422,12 +719,12 @@ app.patch('/api/journeys/:id', (req, res) => {
   res.json({ journey: updated });
 });
 
-app.post('/api/journeys/:id/logs', (req, res) => {
-  const user = getAuthUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-
+app.post('/api/journeys/:id/logs', requireAuth, (req, res) => {
+  const user = req.auth.user;
   const { title, note, hoursAdded } = req.body || {};
-  if (!title?.trim() && !note?.trim()) {
+  const cleanTitle = clampString(title, 140);
+  const cleanNote = clampString(note, 800);
+  if (!cleanTitle && !cleanNote) {
     return res.status(400).json({ error: 'Log title or note is required.' });
   }
 
@@ -435,12 +732,12 @@ app.post('/api/journeys/:id/logs', (req, res) => {
   const idx = db.journeys.findIndex((j) => j.id === req.params.id && j.userId === user.id);
   if (idx === -1) return res.status(404).json({ error: 'Journey not found.' });
 
-  const hours = Math.max(0, Number(hoursAdded) || 0);
+  const hours = Math.min(1000, Math.max(0, Number(hoursAdded) || 0));
   const logEntry = {
     id: `log-${crypto.randomUUID()}`,
     date: new Date().toISOString().slice(0, 10),
-    title: title?.trim() || 'Session Update',
-    note: note?.trim() || '',
+    title: cleanTitle || 'Session Update',
+    note: cleanNote,
     hoursAdded: hours,
   };
 
@@ -451,10 +748,8 @@ app.post('/api/journeys/:id/logs', (req, res) => {
   res.status(201).json({ journey: db.journeys[idx], log: logEntry });
 });
 
-app.delete('/api/journeys/:id', (req, res) => {
-  const user = getAuthUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-
+app.delete('/api/journeys/:id', requireAuth, (req, res) => {
+  const user = req.auth.user;
   const db = readDb();
   const before = db.journeys.length;
   db.journeys = db.journeys.filter((j) => !(j.id === req.params.id && j.userId === user.id));
@@ -467,9 +762,8 @@ app.delete('/api/journeys/:id', (req, res) => {
 
 // --- AI ASSISTANT ROUTE ---
 
-app.post('/api/ai/chat', async (req, res) => {
-  const { message = '' } = req.body || {};
-  const prompt = String(message).trim();
+app.post('/api/ai/chat', aiRateLimit, async (req, res) => {
+  const prompt = clampString(req.body?.message || '', 500);
   if (!prompt) {
     return res.status(400).json({ error: 'Message is required.' });
   }
@@ -486,7 +780,6 @@ app.post('/api/ai/chat', async (req, res) => {
   const totalHours = journeys.reduce((s, j) => s + (Number(j.hoursPlayed) || 0), 0);
   const lower = prompt.toLowerCase();
 
-  // Check if user is asking to find/search a game
   const searchTrigger = /(?:find|search|look up|add|recommend.*like|about|play)\s+(.+)/i.exec(prompt);
   if (lower.includes('summary') || lower.includes('stats') || lower.includes('vault') || lower.includes('progress')) {
     const activeLine = playing.length
@@ -512,7 +805,6 @@ app.post('/api/ai/chat', async (req, res) => {
     });
   }
 
-  // Check if prompt mentions a game already in the user's vault
   const matchedInVault = journeys.find((j) => lower.includes(j.title.toLowerCase().split(' ')[0]) && j.title.length > 3);
   if (matchedInVault && (lower.includes('tip') || lower.includes('help') || lower.includes('how') || lower.includes('note'))) {
     return res.json({
@@ -521,7 +813,6 @@ app.post('/api/ai/chat', async (req, res) => {
     });
   }
 
-  // Otherwise, try live Steam search if they named a game or asked to find something
   const queryTerm = searchTrigger?.[1]?.replace(/[?.!]/g, '').trim() || prompt;
   if (queryTerm.length >= 2) {
     try {
@@ -546,7 +837,7 @@ app.post('/api/ai/chat', async (req, res) => {
         }
       }
     } catch {
-      // fall through to general assistant reply
+      // fall through
     }
   }
 
@@ -561,6 +852,15 @@ app.use(express.static(DIST_DIR));
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) return next();
   res.sendFile(path.join(DIST_DIR, 'index.html'));
+});
+
+// Global error handler — never leak stack traces or internal details
+app.use((err, req, res, _next) => {
+  logSecurityEvent('UNHANDLED_ERROR', { path: req.path, message: err?.message });
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Malformed JSON payload.' });
+  }
+  res.status(500).json({ error: 'An unexpected error occurred.' });
 });
 
 if (!process.env.VERCEL) {

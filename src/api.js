@@ -12,14 +12,26 @@ export function setStoredToken(token) {
   }
 }
 
+function getCsrfToken() {
+  const match = document.cookie.match(/(?:^|; )gamereco_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 async function apiFetch(path, options = {}) {
   const token = getStoredToken();
+  const method = (options.method || 'GET').toUpperCase();
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
+  }
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
   }
 
   const res = await fetch(path, {
