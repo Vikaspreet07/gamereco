@@ -67,3 +67,25 @@
 .aura-s { animation: auraLightningGold 1.6s ease-in-out infinite; }
 .aura-ss { animation: auraShadowRed 1.4s ease-in-out infinite; }
 .aura-sss { animation: auraCosmicRainbow 2.2s linear infinite; }
+
+/* --- GOLDEN CONGRATULATIONS RANK-UP ANIMATION --- */
+@keyframes congratsPop {
+  0% { opacity: 0; transform: translateY(18px) scale(0.86); filter: blur(4px); }
+  60% { opacity: 1; transform: translateY(-3px) scale(1.04); filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+@keyframes goldShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.congrats-gold-text {
+  background: linear-gradient(90deg, #FFF3B0 0%, #FFD700 25%, #FF9900 50%, #FFD700 75%, #FFF3B0 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(255, 215, 0, 0.75)) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.9));
+  animation: congratsPop 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards, goldShimmer 2.4s linear infinite;
+}
