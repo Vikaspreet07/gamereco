@@ -67,7 +67,7 @@ export default function App() {
   const [detailJourney, setDetailJourney] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [outfitId, setOutfitId] = useState(
-    () => localStorage.getItem('gamereco_character_outfit') || 'starter-hoodie'
+    () => localStorage.getItem('gamereco_character_outfit') || 'rank-video'
   );
   const [characterName, setCharacterName] = useState(
     () => localStorage.getItem('gamereco_character_name') || ''

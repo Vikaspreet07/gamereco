@@ -28,13 +28,26 @@ export default function ProfileModal({
             : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
         }`}
       >
-        {/* Top Hero Banner with Current Rank Game Photo */}
+        {/* Top Hero Banner with Current Rank Character Animation Video */}
         <div className="relative h-52 sm:h-56 bg-[#141414] shrink-0">
-          <img
-            src={current.photo}
-            alt={current.gameTitle}
-            className="w-full h-full object-cover opacity-80"
-          />
+          {current.video ? (
+            <video
+              key={current.video}
+              src={current.video}
+              autoPlay
+              loop
+              muted
+              playsInline
+              poster={current.photo}
+              className="w-full h-full object-cover opacity-85"
+            />
+          ) : (
+            <img
+              src={current.photo}
+              alt={current.gameTitle}
+              className="w-full h-full object-cover opacity-80"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/20" />
 
           <button
@@ -236,12 +249,24 @@ export default function ProfileModal({
                         : 'border-black/5 bg-white/50 opacity-55'
                     }`}
                   >
-                    <div className="relative h-20 bg-[#141414]">
-                      <img
-                        src={tier.photo}
-                        alt={tier.gameTitle}
-                        className={`w-full h-full object-cover ${unlocked ? '' : 'grayscale'}`}
-                      />
+                    <div className="relative h-24 bg-[#141414]">
+                      {unlocked && tier.video ? (
+                        <video
+                          src={tier.video}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          poster={tier.photo}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={tier.photo}
+                          alt={tier.gameTitle}
+                          className={`w-full h-full object-cover ${unlocked ? '' : 'grayscale'}`}
+                        />
+                      )}
                       <span
                         className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black ${tier.badgeClass}`}
                       >
@@ -256,7 +281,9 @@ export default function ProfileModal({
                       </span>
                     </div>
                     <div className="p-2.5">
-                      <div className="text-xs font-extrabold leading-tight">{tier.label}</div>
+                      <div className="text-xs font-extrabold leading-tight">
+                        {tier.rank} — {tier.auraName || tier.label}
+                      </div>
                       <div className="text-[10px] opacity-65 truncate mt-0.5">{tier.gameTitle}</div>
                       <div className="text-[10px] font-bold text-[#E5A035] mt-1">
                         {tier.minScore}+ pts

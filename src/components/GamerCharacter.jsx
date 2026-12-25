@@ -2,6 +2,17 @@ import React from 'react';
 
 export const CHARACTER_OUTFITS = [
   {
+    id: 'rank-video',
+    name: 'Rank Animation',
+    minRankIdx: 0,
+    minRank: 'F',
+    bodyColor: '#141414',
+    trimColor: '#E5A035',
+    capeColor: '#141414',
+    visorColor: '#E5A035',
+    style: 'video',
+  },
+  {
     id: 'starter-hoodie',
     name: 'Starter Hoodie',
     minRankIdx: 0,
@@ -141,11 +152,22 @@ export default function GamerCharacter({
           background: `radial-gradient(circle at 50% 60%, ${auraColor}66 0%, transparent 72%)`,
         }}
       />
-      <svg
-        viewBox="0 0 64 64"
-        className="relative z-10 w-[84%] h-[84%]"
-        aria-label={outfit.name}
-      >
+      {outfit.style === 'video' && rank?.video ? (
+        <video
+          key={rank.video}
+          src={rank.video}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="relative z-10 w-full h-full object-cover"
+        />
+      ) : (
+        <svg
+          viewBox="0 0 64 64"
+          className="relative z-10 w-[84%] h-[84%]"
+          aria-label={outfit.name}
+        >
         {/* Back Cape / Cloak */}
         {(outfit.style === 'cloak' || outfit.style === 'hood' || outfit.style === 'coat') && (
           <path
@@ -218,7 +240,8 @@ export default function GamerCharacter({
             <circle cx="36" cy="21.5" r="1.8" fill={outfit.visorColor} />
           </>
         )}
-      </svg>
+        </svg>
+      )}
     </div>
   );
 }
