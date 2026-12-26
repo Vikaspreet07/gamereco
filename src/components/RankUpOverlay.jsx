@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, SkipForward, X } from 'lucide-react';
 import { rankSteps } from '../utils/gamerRank';
+import { Shield } from './GameRecoBrand';
 import RankCrystals from './RankCrystals';
 import useReducedMotion from './useReducedMotion';
 
@@ -58,7 +59,8 @@ export default function RankUpOverlay({ fromRank, toRank, onClose }) {
           borderColor: tier.auraColor,
         }}
       >
-        <header className="flex items-center gap-1 px-2 h-14">
+        <header className="rank-heading flex items-center gap-1 px-2 h-14">
+          <Shield key={tier.rank} neon tier={tier} celebrating={promoted && !still} paused={paused} />
           <h2 id="rank-title" aria-live="polite" className="flex-1 min-w-0 pl-1 truncate text-xs sm:text-sm font-bold">
             {title}
           </h2>

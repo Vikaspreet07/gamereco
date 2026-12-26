@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { GameRecoBrand } from './GameRecoBrand';
 import useReducedMotion from './useReducedMotion';
 import {
   Gamepad2,
@@ -20,7 +21,7 @@ const STATUS_BADGE = {
   upcoming: { label: 'Upcoming', bg: 'bg-[#141414] text-white' },
 };
 
-export default function JourneyHub({ theme = 'light', journeys, onSelectJourney, onOpenAdd, filter, setFilter }) {
+export default function JourneyHub({ theme = 'light', tier, journeys, onSelectJourney, onOpenAdd, filter, setFilter }) {
   const isNight = theme === 'night';
   const reduced = useReducedMotion();
   const [paused, setPaused] = useState(false);
@@ -78,8 +79,7 @@ export default function JourneyHub({ theme = 'light', journeys, onSelectJourney,
                 aria-label={reduced ? 'Gamereco' : paused ? 'Resume orbit' : 'Pause orbit'}
                 title={reduced ? 'Gamereco' : paused ? 'Resume orbit' : 'Pause orbit'}
                 onClick={() => setPaused(!paused)}>
-                <img src="/logo.png" alt="" />
-                <span>gamereco</span>
+                <GameRecoBrand neon={isNight} tier={isNight ? tier : null} />
                 {!reduced && <i>{paused ? <Play /> : <Pause />}</i>}
               </button>
             </div>

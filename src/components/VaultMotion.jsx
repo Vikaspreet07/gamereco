@@ -1,5 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 
+import { Shield } from './GameRecoBrand';
+
 export function OrbitLoader({ label = 'Loading your vault', compact = false }) {
   return (
     <div role="status" className={'vault-loader' + (compact ? ' is-compact' : '')}>
@@ -7,7 +9,7 @@ export function OrbitLoader({ label = 'Loading your vault', compact = false }) {
         <div className="orbit-plane"><i /></div>
         <div className="orbit-plane"><i /></div>
         <div className="orbit-plane"><i /></div>
-        <img src="/logo.png" width="60" height="60" alt="" />
+        <Shield neon />
       </div>
       <span>{label}</span>
     </div>

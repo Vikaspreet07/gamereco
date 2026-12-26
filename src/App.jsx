@@ -28,6 +28,7 @@ import SagasView from './components/SagasView';
 import ProfileModal from './components/ProfileModal';
 import RankUpOverlay from './components/RankUpOverlay';
 import GamerCharacter from './components/GamerCharacter';
+import { GameRecoBrand } from './components/GameRecoBrand';
 import { OrbitLoader, LensMenu } from './components/VaultMotion';
 import AiAssistant from './components/AiAssistant';
 
@@ -250,8 +251,7 @@ export default function App() {
       >
         <header className={'vault-header ' + (isLightHeader ? 'bg-[#F2F0EC] text-[#141414]' : 'bg-[#0E0E10] text-white')}>
           <button type="button" className="vault-brand" onClick={() => setViewMode('welcome')} aria-label="Gamereco home">
-            <img src="/logo.png" alt="" width="36" height="36" />
-            <span>gamereco</span>
+            <GameRecoBrand neon={!isLightHeader} tier={user && !isLightHeader ? rankInfo.current : null} />
           </button>
 
           <LensMenu section={viewMode} filter={statusFilter}>
@@ -410,6 +410,7 @@ export default function App() {
         ) : viewMode === 'hub' ? (
           /* VIEW 3: HUB (Light or Night Canvas) */
           <JourneyHub
+            tier={user ? rankInfo.current : null}
             theme={theme}
             journeys={journeys}
             filter={statusFilter}

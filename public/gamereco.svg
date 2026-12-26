@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 112" width="500" height="560" role="img" aria-label="GameReco trident shield">
+  <defs>
+    <linearGradient id="enamel" x2=".7" y2="1">
+      <stop stop-color="#1d3756"/><stop offset="1" stop-color="#08142b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".12" x2=".85" y2=".93">
+      <stop stop-color="#bafaff"/><stop offset=".32" stop-color="#48f1ff"/><stop offset=".73" stop-color="#8392ff"/><stop offset="1" stop-color="#ca80ff"/>
+    </linearGradient>
+    <linearGradient id="blade" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".54" stop-color="#aefaff"/><stop offset="1" stop-color="#ae91ff"/>
+    </linearGradient>
+    <path id="guard" d="M50 1 Q66 12 96 19 L94 43 Q91 85 50 111 Q9 85 6 43 L4 19 Q34 12 50 1Z"/>
+    <path id="prong" d="M21 38 35 48 30 49 Q32 58 40 64 L40 74 Q27 65 24 51 L19 54Z"/>
+    <path id="spark" d="M30 23 31.8 28.2 37 30 31.8 31.8 30 37 28.2 31.8 23 30 28.2 28.2Z"/>
+  </defs>
+  <style>
+    #neon:target .outer { fill: url(#rim) }
+    #neon:target .edge { stroke: #0e1b38 }
+    #neon:target .fork { fill: url(#blade) }
+    #neon:target .facet { fill: #6adeff }
+    #neon:target .stars { fill: #8efbff }
+  </style>
+  <g id="neon">
+    <use href="#guard" class="outer" fill="#0c203b"/>
+    <use href="#guard" transform="translate(5 5.6) scale(.9)" class="edge" fill="url(#enamel)" stroke="#fff" stroke-width="3.6"/>
+    <path d="M50 10Q66 20 87 25L85 44Q81 78 50 100Z" fill="#030d23" opacity=".44"/>
+    <g fill="#fff" class="fork">
+      <path d="M50 15 63 45 54 40 54 72 63 67 50 93 37 67 46 72 46 40 37 45Z"/>
+      <use href="#prong"/><use href="#prong" transform="translate(100 0) scale(-1 1)"/>
+    </g>
+    <path d="M50 15 63 45 54 40 54 72 63 67 50 93Z" fill="#bdd4ef" class="facet"/>
+    <g fill="#fff" class="stars">
+      <use href="#spark"/><use href="#spark" x="40"/>
+    </g>
+  </g>
+</svg>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, ArrowRight, Eye, EyeOff, MailCheck } from 'lucide-react';
+import { GameRecoBrand } from './GameRecoBrand';
 import { api, setStoredToken } from '../api';
 
 const inputStyle = 'mt-1.5 w-full px-4 py-3 rounded-2xl border border-black/10 bg-white text-base font-normal outline-none focus:ring-2 focus:ring-[#e5a035]';
@@ -123,7 +124,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         <button type="button" disabled={busy} onClick={onClose} aria-label="Close"
           className="absolute top-4 right-4 rounded-full p-2 bg-white hover:bg-zinc-200"><X size={18}/></button>
         <div className="flex items-center justify-center gap-2 font-extrabold tracking-tight">
-          <img src="/logo.png" alt="" width="30" height="30" className="rounded-lg"/> gamereco
+          <GameRecoBrand />
         </div>
         {verifying && <div className="grid place-items-center w-14 h-14 rounded-2xl mt-5 mx-auto bg-[#111927] text-[#89f7ff]"><MailCheck size={28}/></div>}
         <h2 id="auth-title" className="mt-4 text-center text-2xl font-extrabold tracking-tight">{titles[mode]}<span className="text-[#c98215]">.</span></h2>

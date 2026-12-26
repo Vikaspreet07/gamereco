@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 223 22" width="892" height="88" preserveAspectRatio="none" role="img" aria-label="GameReco">
+  <g transform="translate(3 0) skewX(-7)" fill="#10223e" fill-rule="evenodd">
+    <path d="M6 0H24L21 5H8L6 7V15L8 17H18V14H12V9H24V22H5L0 17V6Z"/>
+    <path d="M26 22 36 0H45L55 22H48L46 17H35L33 22ZM37 12H44L40.5 4Z"/>
+    <path d="M57 22V0H65L72 11 79 0H87V22H81V8L74 19H70L63 8V22Z"/>
+    <path id="e" d="M91 0H114L111 5H97V8.5H110V13.5H97V17H114L111 22H91Z"/>
+    <path d="M118 22V0H138L142 4V12L138 15 144 22H136L130 15H124V22ZM124 5V10H135L136 9V6L135 5Z"/>
+    <use href="#e" x="55"/>
+    <path d="M176 0H194L191 5H178L176 7V15L178 17H194L191 22H175L170 17V6Z"/>
+    <path d="M201 0H215L220 5V17L215 22H201L196 17V5ZM204 5 202 7V15L204 17H212L214 15V7L212 5Z"/>
+  </g>
+</svg>
