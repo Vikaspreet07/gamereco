@@ -2,6 +2,12 @@
 
 New accounts require a six-digit email code. Password resets require a separate code and revoke active sessions. Normal password login stays unchanged. Codes expire in ten minutes, allow five wrong attempts, and have a one-minute resend cooldown. Requesting a replacement invalidates the previous challenge. Keep the verification form open while checking email.
 
+## Temporary signup pause for email verification
+
+To accept signups without inbox confirmation, set `SIGNUP_EMAIL_VERIFICATION=paused` on the server and redeploy. This allows someone to register an address they do not own. These accounts have no verification timestamp. Email format and domain checks still apply. Password resets always require proof of inbox access and are unavailable without a configured sender.
+
+To restore verification for new accounts, configure the sender, remove the setting or set it to `required`, then redeploy. Existing accounts can still log in. A successful email password reset verifies the address. Server errors and missing mail credentials never switch verification off automatically.
+
 ## Before switching the live site
 
 Set up the sender on the server and test a new account and password reset with an inbox you control. A missing sender blocks new signups and resets. Check that `/api/health/db` reports PostgreSQL before relying on saved accounts across Render restarts. This change does not enable Supabase Auth or transfer passwords to Gmail.

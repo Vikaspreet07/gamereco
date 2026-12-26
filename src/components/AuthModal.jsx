@@ -26,18 +26,20 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   const [otp, setOtp] = useState('');
   const [challenge, setChallenge] = useState(null);
   const [now, setNow] = useState(Date.now);
-  const [emailReady, setEmailReady] = useState(null);
+  const [emailStatus, setEmailStatus] = useState(null);
   const [check, setCheck] = useState(0);
   const needsEmail = mode === 'signup' || mode === 'forgot';
+  const directSignup = mode === 'signup' && emailStatus?.verificationRequired === false;
+  const emailReady = directSignup || emailStatus?.configured === true;
   useEffect(() => {
-    if (!needsEmail) return;
+    if (!needsEmail && mode !== 'login') return;
     let active = true;
-    setEmailReady(null);
+    setEmailStatus(null);
     api.emailStatus().then(status => {
-      if (active) setEmailReady(status.configured === true && status.verificationRequired === true);
-    }).catch(() => { if (active) setEmailReady(false); });
+      if (active) setEmailStatus(status);
+    }).catch(() => { if (active) setEmailStatus({}); });
     return () => { active = false; };
-  }, [needsEmail, check]);
+  }, [needsEmail, mode, check]);
   const verifying = mode === 'verify' || mode === 'reset';
   const seconds = Math.max(0, Math.ceil(((challenge?.expiresAt || 0) - now) / 1000));
   const wait = Math.max(0, Math.ceil(((challenge?.resendAt || 0) - now) / 1000));
@@ -92,7 +94,13 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         const data = mode === 'reset' ? await api.requestReset(target) : await api.signupResend(target, challenge.id);
         received(data, mode, true);
       } else if (mode === 'signup') {
-        received(await api.signup(name.trim(), target, password), 'verify');
+        const data = await api.signup(name.trim(), target, password);
+        if (data.user) {
+          setStoredToken(data.token);
+          onSuccess(data.user);
+        } else {
+          received(data, 'verify');
+        }
       } else if (mode === 'forgot') {
         received(await api.requestReset(target), 'reset');
       } else if (mode === 'reset') {
@@ -149,7 +157,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         {notice && <p role="status" className="mt-4 text-sm text-emerald-900 rounded-xl p-3 bg-emerald-100">{notice}</p>}
         {needsEmail && !emailReady ? (
           <div className="mt-5 text-center">
-            {emailReady === null ? <p role="status" className="text-sm">Checking email verification…</p> : (
+            {emailStatus === null ? <p role="status" className="text-sm">Checking availability…</p> : (
               <>
                 <div role="status" className="rounded-2xl bg-white px-5 py-5 text-sm">
                   <MailCheck size={26} className="mx-auto mb-3 text-[#84520a]"/>
@@ -203,10 +211,10 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
                 </button>
               </div>
             </div>}
-            {mode === 'login' && <button type="button" className="underline underline-offset-2" onClick={() => change('forgot')}>Forgot password?</button>}
+            {mode === 'login' && emailStatus?.configured !== false && <button type="button" className="underline underline-offset-2" onClick={() => change('forgot')}>Forgot password?</button>}
             <button type="submit" disabled={busy || (verifying && (!seconds || otp.length !== 6))}
               className="w-full py-3.5 bg-[#121a28] rounded-full font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-60">
-              {busy ? 'Please wait…' : actions[mode]} <ArrowRight size={16}/>
+              {busy ? 'Please wait…' : directSignup ? 'Create account' : actions[mode]} <ArrowRight size={16}/>
             </button>
             {(verifying || mode === 'forgot') && <button type="button" className="w-full py-1 underline" onClick={() => change(mode === 'verify' ? 'signup' : 'login')}>
               {mode === 'verify' ? 'Change email' : 'Back to login'}

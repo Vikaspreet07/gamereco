@@ -271,13 +271,13 @@ app.use('/api/auth', (req, res, next) => {
 
 registerEmailOtp(app, {
   authRateLimit,
-  completeSignup(req, res, db, email, record) {
+  completeSignup(req, res, db, email, record, emailVerified) {
     const now = new Date().toISOString();
     const user = {
       id: 'user-' + crypto.randomUUID(),
       name: record.name,
       email, passwordHash: record.passwordHash,
-      emailVerifiedAt: now, createdAt: now, role: 'user',
+      emailVerifiedAt: emailVerified ? now : null, createdAt: now, role: 'user',
       mfaEnabled: false, mfaSecret: null, failedLoginAttempts: 0, lockedUntil: null,
     };
     const token = crypto.randomBytes(32).toString('hex');
@@ -286,7 +286,7 @@ registerEmailOtp(app, {
     writeDb(db);
     setSessionCookie(req, res, token);
     ensureCsrfCookie(req, res);
-    logSecurityEvent('AUTH_SIGNUP_VERIFIED', { userId: user.id, ip: req.ip });
+    logSecurityEvent(emailVerified ? 'AUTH_SIGNUP_VERIFIED' : 'AUTH_SIGNUP_UNVERIFIED', { userId: user.id, ip: req.ip });
     return res.status(201).json({ token, user: sanitizeUser(user) });
   },
 });

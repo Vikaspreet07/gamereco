@@ -7,6 +7,8 @@ import { clampString, logSecurityEvent } from './security.js';
 const TTL = 10 * 60_000;
 const COOLDOWN = 60_000;
 const MAX_ATTEMPTS = 5;
+// Only an explicit server setting can pause signup verification.
+const signupRequiresCode = () => process.env.SIGNUP_EMAIL_VERIFICATION !== 'paused';
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const address = body => String(body?.email || '').trim().toLowerCase();
 const validPassword = p => typeof p === 'string' && p.length >= 6 && p.length <= 128 && Buffer.byteLength(p) <= 72;
@@ -80,7 +82,7 @@ function consume(req, res, db, purpose) {
 
 export function registerEmailOtp(app, { authRateLimit, completeSignup }) {
   app.get('/api/auth/email-status', (req, res) => {
-    res.json({ configured: mailConfigured(), verificationRequired: true });
+    res.json({ configured: mailConfigured(), verificationRequired: signupRequiresCode() });
   });
 
   app.post('/api/auth/signup', authRateLimit, async (req, res) => {
@@ -91,12 +93,16 @@ export function registerEmailOtp(app, { authRateLimit, completeSignup }) {
     }
     const check = await validateRealEmail(email);
     if (!check.valid) return res.status(400).json({ error: check.reason });
-    if (!mailConfigured()) return unavailable(res);
+    const requireCode = signupRequiresCode();
+    if (requireCode && !mailConfigured()) return unavailable(res);
     const db = readDb();
     if (db.users.some(user => user.email === check.email)) {
       return res.status(409).json({ error: 'Account already registered. Try signing in or resetting your password.' });
     }
-    return issue(res, db, 'signup', check.email, { name: cleanName, passwordHash: bcrypt.hashSync(password, 12) });
+    const details = { name: cleanName, passwordHash: bcrypt.hashSync(password, 12) };
+    if (requireCode) return issue(res, db, 'signup', check.email, details);
+    delete db.pendingOtps[check.email];
+    return completeSignup(req, res, db, check.email, details, false);
   });
 
   app.post('/api/auth/signup/resend', authRateLimit, async (req, res) => {
@@ -117,7 +123,7 @@ export function registerEmailOtp(app, { authRateLimit, completeSignup }) {
     const record = consume(req, res, db, 'signup');
     if (!record) return;
     if (db.users.some(u => u.email === email)) return invalid(res);
-    return completeSignup(req, res, db, email, record);
+    return completeSignup(req, res, db, email, record, true);
   });
 
   app.post('/api/auth/password-reset/request', authRateLimit, async (req, res) => {

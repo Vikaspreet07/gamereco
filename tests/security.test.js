@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 // Static imports run before module code. Set test mode before loading the
 // app, so it never opens a second listener or connects to a configured database.
 process.env.NODE_ENV = 'test';
+delete process.env.SIGNUP_EMAIL_VERIFICATION;
 delete process.env.DATABASE_URL;
 const { installMailbox } = await import('./testMailbox.js');
 const mailbox = installMailbox();
@@ -424,4 +425,41 @@ test('missing sender blocks signup and reset without creating an account or a se
     assert.ok(!db.pendingOtps[email] && !db.resetTokens[email]);
     assert.ok(!db.users.some(u => u.email === email));
   } finally { process.env.SMTP_USER = saved; }
+});
+
+test('explicit signup pause creates unverified users only and leaves resets protected', async () => {
+  const saved = process.env.SMTP_USER;
+  const email = 'pause-' + crypto.randomUUID() + '@sec-test.local';
+  const password = 'LocalTesting123!';
+  const signup = { name: 'Player', email, password };
+  try {
+    delete process.env.SMTP_USER;
+    assert.equal((await post('signup', { ...signup, verificationRequired: false })).status, 503);
+    process.env.SIGNUP_EMAIL_VERIFICATION = 'paused';
+    const status = await fetch(baseUrl + '/api/auth/email-status');
+    assert.deepEqual(await status.json(), { configured: false, verificationRequired: false });
+    assert.equal((await post('signup', { ...signup, email: 'a@example.com' })).status, 400);
+    assert.equal((await post('signup', { ...signup, password: 'short' })).status, 400);
+    const response = await post('signup', signup);
+    assert.equal(response.status, 201);
+    assert.ok(response.headers.getSetCookie().some(c => c.startsWith('gamereco_session=')));
+    const data = await response.json();
+    assert.equal(data.user.email, email);
+    assert.equal(data.challengeId, undefined);
+    assert.equal(mailbox.outbox.has(email), false);
+    const db = readDb();
+    assert.equal(db.users.find(u => u.email === email).emailVerifiedAt, null);
+    assert.ok(!db.pendingOtps[email]);
+    assert.equal((await post('signup', signup)).status, 409);
+    assert.equal((await post('password-reset/request', { email })).status, 503);
+    assert.equal((await post('password-reset/confirm', { email, newPassword: password })).status, 400);
+    delete process.env.SIGNUP_EMAIL_VERIFICATION;
+    assert.equal((await post('login', {email, password})).status, 200);
+    assert.equal((await post('signup', { ...signup, email: 'other-' + email })).status, 503);
+    process.env.SMTP_USER = saved;
+    assert.equal((await post('signup', { ...signup, email: 'other-' + email })).status, 202);
+  } finally {
+    delete process.env.SIGNUP_EMAIL_VERIFICATION;
+    process.env.SMTP_USER = saved;
+  }
 });
