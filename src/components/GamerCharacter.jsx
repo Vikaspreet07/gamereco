@@ -1,59 +1,30 @@
-import React from 'react';
-import { RANK_TIERS } from '../utils/gamerRank';
+import React, { useState } from 'react';
+import useReducedMotion from './useReducedMotion';
 
-export const CHARACTER_OUTFITS = RANK_TIERS.map((tier, idx) => ({
-  id: `rank-${tier.rank.toLowerCase()}`,
-  name: tier.auraName,
-  minRankIdx: idx,
-  minRank: tier.rank,
-  video: tier.video,
-  photo: tier.photo,
-  auraColor: tier.auraColor,
-  auraClass: tier.auraClass,
-}));
-
-export default function GamerCharacter({
-  outfitId,
-  rank,
-  size = 'sm', // 'sm' | 'md' | 'lg'
-  className = '',
-}) {
-  const matchedOutfit = outfitId
-    ? CHARACTER_OUTFITS.find((o) => o.id === outfitId)
-    : null;
-  const activeVideo = matchedOutfit?.video || rank?.video || RANK_TIERS[0].video;
-  const auraClass = rank?.auraClass || 'aura-f';
-  const auraColor = rank?.auraColor || '#808080';
-
-  const sizeMap = {
-    sm: 'w-8 h-8 rounded-full',
-    md: 'w-16 h-20 rounded-2xl',
-    lg: 'w-24 h-32 rounded-2xl',
-  };
-
-  const useFullAura = size === 'lg';
-
+export default function GamerCharacter({ rank, size = 'sm', animate = true }) {
+  const reduced = useReducedMotion();
+  const [failed, setFailed] = useState(null);
+  const large = size === 'lg';
   return (
     <div
-      className={`relative overflow-hidden flex items-center justify-center shrink-0 bg-[#0B0E14] border-2 ${
-        useFullAura ? auraClass : ''
-      } ${sizeMap[size] || sizeMap.sm} ${className}`}
-      style={{
-        borderColor: auraColor,
-        boxShadow: useFullAura
-          ? undefined
-          : `0 0 8px 1px ${auraColor}77, inset 0 0 10px ${auraColor}66`,
-      }}
+      className={'relative overflow-hidden shrink-0 bg-[#060914] border-2 ' + (
+        large ? 'w-20 h-25 sm:w-24 sm:h-30 rounded-2xl ' + rank.auraClass : 'w-8 h-8 rounded-full'
+      )}
+      style={{ borderColor: rank.auraColor }}
     >
-      <video
-        key={activeVideo}
-        src={activeVideo}
-        autoPlay
-        loop
-        muted
-        playsInline
-        className="relative z-10 w-full h-full object-contain"
-      />
+      {large && animate && !reduced && failed !== rank.video ? (
+        <video
+          key={rank.video} src={rank.video} poster={rank.poster}
+          onError={() => setFailed(rank.video)}
+          autoPlay loop muted playsInline aria-label={rank.auraName + ' aura'}
+          className="w-full h-full object-contain"
+        />
+      ) : (
+        <img
+          src={rank.poster} alt={rank.auraName + ' aura'}
+          className={large ? 'w-full h-full object-contain' : 'w-full h-full object-cover scale-[2.6] origin-[50%_21%]'}
+        />
+      )}
     </div>
   );
 }

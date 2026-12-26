@@ -211,7 +211,7 @@ export default function SagasView({
 
   return (
     <div
-      className={`w-full h-full overflow-y-auto pt-22 pb-12 px-5 sm:px-10 transition-colors duration-500 ${
+      className={`w-full h-full overflow-y-auto pt-5 pb-20 px-5 sm:px-10 transition-colors duration-500 ${
         isNight ? 'bg-[#0E0E10] text-white' : 'bg-[#F2F0EC] text-[#141414]'
       }`}
     >

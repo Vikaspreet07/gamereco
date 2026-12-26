@@ -36,7 +36,7 @@ export default function LibraryView({ theme, journeys, onSelectJourney, onOpenAd
 
   return (
     <div
-      className={`w-full h-full overflow-y-auto pt-22 pb-12 px-5 sm:px-10 transition-colors duration-500 ${
+      className={`w-full h-full overflow-y-auto pt-5 pb-20 px-5 sm:px-10 transition-colors duration-500 ${
         isNight ? 'bg-[#0E0E10] text-white' : 'bg-[#F2F0EC] text-[#141414]'
       }`}
     >
@@ -158,11 +158,13 @@ export default function LibraryView({ theme, journeys, onSelectJourney, onOpenAd
                       : 'bg-white border-black/8 shadow-xs hover:shadow-xl'
                   }`}
                 >
-                  <div className="relative h-44 bg-[#141414] overflow-hidden">
+                  <div className="relative h-44 cover-placeholder overflow-hidden">
                     {(game.coverImage || game.heroImage) && (
                       <img
                         src={game.coverImage || game.heroImage}
                         alt={game.title}
+                        loading="lazy"
+                        onError={(e) => { e.currentTarget.hidden = true; }}
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                       />
                     )}

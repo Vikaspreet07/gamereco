@@ -1,290 +1,183 @@
-import React from 'react';
-import { X, Flame, Trophy, Timer, Gamepad2, Lock, CheckCircle2, Shirt } from 'lucide-react';
-import { RANK_TIERS, computeGamerRank, isDifficultGame } from '../utils/gamerRank';
-import GamerCharacter, { CHARACTER_OUTFITS } from './GamerCharacter';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Lock, Play, RotateCcw, X } from 'lucide-react';
+import { RANK_TIERS, REWARDS, LEADERBOARD_MS } from '../utils/gamerRank';
+import { api } from '../api';
+import GamerCharacter from './GamerCharacter';
 
 export default function ProfileModal({
-  theme = 'light',
-  user,
-  journeys,
-  outfitId,
-  onChangeOutfit,
-  characterName,
-  onChangeCharacterName,
-  onPreviewRankUp,
-  onClose,
+  theme, user, journeys, rankInfo, syncError, equipped, onSave, onPreview, previewOpen, onClose,
 }) {
-  const isNight = theme === 'night';
-  const rankInfo = computeGamerRank(journeys);
-  const { current, next, score, difficultCount, completedCount, totalHours, progressPct, currentIdx } =
-    rankInfo;
-  const difficultGames = journeys.filter(isDifficultGame);
-  const displayCharacterName = characterName?.trim() || current.auraName;
+  const dialog = useRef(null);
+  const [name, setName] = useState(user.characterName || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { current, currentIdx, next, score, completedCount, totalHours, counts } = rankInfo;
+  const [board, setBoard] = useState(null);
+  const [boardError, setBoardError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refresh() {
+      try {
+        const data = await api.leaderboard();
+        if (!cancelled) {
+          setBoard(data.entries);
+          setBoardError(false);
+        }
+      } catch {
+        if (!cancelled) setBoardError(true);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, LEADERBOARD_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+  const night = theme === 'night';
+  const panel = night ? 'bg-white/5 border-white/15' : 'bg-white border-black/10';
+
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function save(changes) {
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(changes);
+      if ('characterName' in changes) setName(changes.characterName);
+    } catch {
+      setError('Could not save your changes. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-6">
-      <div
-        className={`relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-[28px] border shadow-2xl overflow-hidden ${current.auraClass} ${
-          isNight
-            ? 'bg-[#17171B] border-white/15 text-white'
-            : 'bg-[#F2F0EC] border-white/80 text-[#141414]'
-        }`}
-      >
-        {/* Top Hero Banner with Game Photo According to Rank */}
-        <div className="relative h-56 sm:h-64 bg-[#0B0E14] shrink-0 overflow-hidden">
-          <img
-            src={current.photo}
-            alt={current.gameTitle}
-            className="w-full h-full object-cover opacity-85"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/25 pointer-events-none" />
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
+    <dialog ref={dialog} aria-labelledby="profile-title" onCancel={onClose}
+      className={'m-auto w-[94vw] max-w-3xl max-h-[92dvh] overflow-y-auto overscroll-contain rounded-3xl backdrop:bg-black/75 ' +
+        (night ? 'bg-[#17171B] text-white' : 'bg-[#F2F0EC] text-[#141414]')}>
+      <header className="sticky top-0 z-20 flex items-center gap-4 px-5 py-3 bg-[#0b0e17] text-white">
+        <h2 id="profile-title" className="font-bold flex-1 truncate">{user.name} · Rank profile</h2>
+        <button aria-label="Close profile" onClick={onClose} className="p-2 rounded-full hover:bg-white/15"><X size={18}/></button>
+      </header>
+      <div className="relative flex items-center gap-4 p-5 sm:p-7 text-white bg-[#0b0e17] isolate">
+        <img src={current.photo} alt="" onError={(e) => { e.currentTarget.hidden = true; }}
+          className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25" />
+        <GamerCharacter rank={equipped} size="lg" animate={!previewOpen} />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold text-[#ffce7a]">Rank {current.rank} · {current.label} · {score.toLocaleString()} XP</div>
+          <h3 className="text-xl sm:text-3xl truncate font-extrabold mt-1">{user.characterName || equipped.auraName}</h3>
+          <p className="text-xs mt-1 text-white/80">{equipped.auraName} aura · {current.gameTitle}</p>
+          <button className="inline-flex items-center gap-2 text-xs font-bold rounded-full bg-white text-black px-3 py-2 mt-3"
+            onClick={() => onPreview(equipped)}>
+            <Play size={14}/> View aura
           </button>
-
-          <div className="absolute bottom-5 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 text-white">
-            <div className="flex items-center gap-4">
-              <div className="relative">
-                <GamerCharacter outfitId={outfitId} rank={current} size="lg" />
-                <span
-                  className={`absolute -bottom-1 -right-1 px-2.5 py-0.5 rounded-full text-xs font-black shadow-md ${current.badgeClass}`}
-                >
-                  {current.rank}
-                </span>
-              </div>
-
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#E5A035]">
-                  Rank {current.rank} • {current.auraName}
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none mt-1">
-                  {displayCharacterName}
-                </h2>
-                <p className="text-xs text-white/75 mt-1">
-                  Player: <b>{user.name}</b> • Character: <b>{current.auraName}</b> • Emblem:{' '}
-                  <b>{current.gameTitle}</b>
-                </p>
-              </div>
-            </div>
-
-            <div className="text-left sm:text-right flex flex-col sm:items-end gap-1">
-              <div className="text-2xl font-black text-[#E5A035] leading-none">{score} PTS</div>
-              <div className="text-[11px] text-white/70">
-                {next ? `${next.minScore - score} pts to Rank ${next.rank}` : 'MAX DEVIL RANK'}
-              </div>
-            </div>
-          </div>
         </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Progress to Next Rank */}
-          <div
-            className={`p-4 rounded-2xl border ${
-              isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
-            }`}
-          >
-            <div className="flex items-center justify-between text-xs font-bold mb-2">
-              <span>Rank Progress ({current.rank} → {next ? next.rank : 'SSS MAX'})</span>
-              <span className="text-[#E5A035]">{progressPct}%</span>
+      </div>
+      <div className="space-y-5 p-4 sm:p-6">
+        <section className="space-y-3">
+          <h3 className="font-bold">{next ? 'Next rank · ' + next.rank + ' ' + next.label : 'SSS · Maximum rank reached'}</h3>
+          {next && [['XP', score, next.minScore], ['Completed games', completedCount, next.minGames]].map(([label, value, goal]) => (
+            <div key={label}>
+              <div className="flex justify-between text-xs font-bold mb-1.5">
+                <span>{label}</span>
+                <span>{value >= goal && '✓ '}{value.toLocaleString()} / {goal.toLocaleString()}</span>
+              </div>
+              <progress className="w-full block h-2 accent-[#dc9019]" aria-label={label} value={Math.min(value, goal)} max={goal}/>
             </div>
-            <div className={`h-2.5 rounded-full overflow-hidden ${isNight ? 'bg-white/10' : 'bg-black/8'}`}>
-              <div
-                className="h-full bg-[#E5A035] transition-all duration-500"
-                style={{ width: `${progressPct}%` }}
-              />
+          ))}
+          <p className="text-xs opacity-80">Each rank requires both XP and three more distinct games marked Played.</p>
+          {syncError && <p role="status" className="text-xs font-bold">Rank sync failed. Retrying in a minute.</p>}
+        </section>
+        <dl className={'grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl border ' + panel}>
+          {[['Games', journeys.length], ['Completed', completedCount], ['Chapters', counts.chapters],
+            ['Hours played', Number(totalHours.toFixed(2))]].map(([label,value]) => (
+            <div key={label}>
+              <dt className="text-xs opacity-75">{label}</dt>
+              <dd className="text-xl font-bold">{value}</dd>
             </div>
-            <p className={`text-[11px] mt-2 ${isNight ? 'text-white/60' : 'text-[#141414]/60'}`}>
-              {current.description}
-            </p>
+          ))}
+        </dl>
+        <details className={'rounded-2xl border p-4 text-sm ' + panel}>
+          <summary className="cursor-pointer font-bold">XP breakdown · {score.toLocaleString()} XP</summary>
+          {REWARDS.map(({key, label, xp}) => (
+            <div key={key} className="flex justify-between text-xs mt-3 gap-3">
+              <span>{label}</span><span>{counts[key]} × {xp.toLocaleString()} XP</span>
+            </div>
+          ))}
+          <p className="mt-3 text-xs opacity-75">Rewards reflect saved activity. Changes and removals can lower XP. Each game and named chapter counts once.</p>
+        </details>
+        <details className={'rounded-2xl border p-4 text-sm ' + panel}>
+          <summary className="cursor-pointer font-bold">XP leaderboard</summary>
+          <p className="my-2 text-xs opacity-75">Top 10 and your place · Updates every 5 minutes</p>
+          {boardError ? <p role="status">Couldn’t refresh the leaderboard.</p> : !board && <p>Loading…</p>}
+          {board?.map(row => (
+            <div key={row.place} className={'flex justify-between gap-2 text-xs py-2 ' + (row.me ? 'font-bold' : '')}>
+              <span>#{row.place} · {row.player}</span>
+              <span>{row.rank} · {row.games} games · {row.xp.toLocaleString()} XP</span>
+            </div>
+          ))}
+        </details>
+        <form className="flex gap-2 items-end" onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) save({characterName: name.trim()});
+        }}>
+          <label className="flex-1 min-w-0 text-xs font-semibold">
+            Character name
+            <input maxLength={24} value={name} onChange={(e) => setName(e.target.value)}
+              placeholder={equipped.auraName} className={'mt-1 block w-full px-3 py-2 rounded-xl text-base border ' + panel} />
+          </label>
+          <button disabled={saving || name.trim() === (user.characterName || '')}
+            className="rounded-xl px-4 h-10 bg-[#E5A035] text-black font-bold text-sm disabled:opacity-50">Save</button>
+        </form>
+        {error && <p role="alert" className="text-sm font-bold">{error}</p>}
+        <section>
+          <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
+            <h3 className="font-bold">Aura collection</h3>
+            <button disabled={saving || !user.outfitId} aria-pressed={!user.outfitId}
+              onClick={() => save({outfitId: ''})} className="text-xs underline underline-offset-4 disabled:no-underline">
+              {user.outfitId ? 'Follow my current rank' : 'Following current rank'}
+            </button>
           </div>
-
-          {/* 4 Telemetry Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: 'Total Games', value: journeys.length, icon: Gamepad2 },
-              { label: 'Completed', value: completedCount, icon: Trophy },
-              { label: 'Difficult Games', value: difficultCount, icon: Flame },
-              { label: 'Hours Played', value: `${totalHours}h`, icon: Timer },
-            ].map((stat) => {
-              const Icon = stat.icon;
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {RANK_TIERS.map((tier,i) => {
+              const unlocked = i <= currentIdx;
+              const selected = equipped === tier;
               return (
-                <div
-                  key={stat.label}
-                  className={`p-3.5 rounded-2xl border ${
-                    isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 text-[#E5A035] mb-1.5" />
-                  <div className="text-xl font-extrabold leading-none">{stat.value}</div>
-                  <div
-                    className={`text-[11px] mt-1 font-medium ${
-                      isNight ? 'text-white/55' : 'text-[#141414]/60'
-                    }`}
-                  >
-                    {stat.label}
+                <article key={tier.rank}
+                  className={'rounded-2xl border overflow-hidden ' + panel + (selected ? ' ring-2 ring-[#E5A035]' : '')}>
+                  <button className="relative w-full block bg-[#060914] disabled:cursor-default"
+                    disabled={!unlocked} onClick={() => onPreview(tier)}
+                    aria-label={'View rank ' + tier.rank + ' aura'}>
+                    <img loading="lazy" src={tier.poster} alt="" width="360" height="448"
+                      className={'mx-auto object-contain h-36 sm:h-48 w-full ' + (unlocked ? '' : 'opacity-45 grayscale')} />
+                    <span className="absolute top-2 right-2 rounded-full bg-black/80 p-1.5 text-white">
+                      {unlocked ? <Play size={14}/> : <Lock size={14}/>}
+                    </span>
+                  </button>
+                  <div className="p-2 sm:p-3">
+                    <h4 className="text-xs font-extrabold break-words">{tier.rank} · {tier.label}</h4>
+                    <p className="text-[11px] opacity-75 mt-1">{tier.minScore.toLocaleString()} XP · {tier.minGames} games</p>
+                    {unlocked && <div className="mt-2 flex items-center gap-1">
+                      <button disabled={saving || selected} aria-pressed={selected}
+                        aria-label={(selected ? 'Equipped ' : 'Equip ') + tier.auraName}
+                        onClick={() => save({outfitId: tier.outfitId})}
+                        className="min-w-0 flex-1 rounded-xl bg-[#E5A035] text-black text-xs py-2 font-bold flex gap-1 items-center justify-center">
+                        {selected && <Check size={12}/>} {selected ? 'Equipped' : 'Equip'}
+                      </button>
+                      {i > 0 && <button title={'Replay rank up to ' + tier.rank} aria-label={'Replay rank up to ' + tier.rank}
+                        onClick={() => onPreview(tier, RANK_TIERS[i-1])}
+                        className="p-2 rounded-lg hover:bg-zinc-500/15"><RotateCcw size={15}/></button>}
+                    </div>}
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
-
-          {/* Difficult Games Played */}
-          {difficultGames.length > 0 && (
-            <div
-              className={`p-4 rounded-2xl border ${
-                isNight ? 'bg-white/5 border-white/10' : 'bg-white border-black/8'
-              }`}
-            >
-              <div className="text-xs font-extrabold uppercase tracking-wider text-[#E5A035] mb-2">
-                Hardcore / Difficult Games Boosting Your Rank
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {difficultGames.map((g) => (
-                  <span
-                    key={g.id}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold border ${
-                      isNight ? 'bg-white/8 border-white/15' : 'bg-[#F2F0EC] border-black/8'
-                    }`}
-                  >
-                    {g.title} ({g.status})
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Character Name & Animated Video Selection */}
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-              <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 flex items-center gap-1.5">
-                <Shirt className="w-3.5 h-3.5 text-[#E5A035]" />
-                <span>Animated Rank Characters (Select Character)</span>
-              </div>
-              <input
-                type="text"
-                maxLength={24}
-                value={characterName}
-                onChange={(e) => onChangeCharacterName(e.target.value)}
-                placeholder={`Character name (default: ${current.auraName})`}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border focus:outline-none focus:ring-2 focus:ring-[#E5A035] sm:w-64 ${
-                  isNight
-                    ? 'bg-white/8 border-white/15 text-white placeholder:text-white/40'
-                    : 'bg-white border-black/10 text-[#141414]'
-                }`}
-              />
-            </div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
-              {CHARACTER_OUTFITS.map((item) => {
-                const unlocked = item.minRankIdx <= currentIdx;
-                const equipped = (outfitId || `rank-${current.rank.toLowerCase()}`) === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => unlocked && onChangeOutfit(item.id)}
-                    className={`p-2.5 rounded-2xl border text-center flex flex-col items-center gap-2 transition ${
-                      equipped
-                        ? 'border-[#E5A035] ring-2 ring-[#E5A035]/40 bg-[#E5A035]/10 cursor-pointer'
-                        : unlocked
-                        ? isNight
-                          ? 'border-white/15 bg-white/5 hover:border-white/35 cursor-pointer'
-                          : 'border-black/10 bg-white hover:border-black/30 cursor-pointer'
-                        : isNight
-                        ? 'border-white/8 bg-white/3 opacity-45 cursor-not-allowed'
-                        : 'border-black/5 bg-white/50 opacity-50 cursor-not-allowed'
-                    }`}
-                  >
-                    <GamerCharacter outfitId={item.id} rank={current} size="md" />
-                    <div>
-                      <div className="text-[11px] font-bold leading-tight">{item.name}</div>
-                      <div className="text-[10px] font-semibold text-[#E5A035] mt-0.5">
-                        {equipped ? 'Equipped' : unlocked ? 'Equip' : `Rank ${item.minRank}`}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Full Rank Evolution Ladder (F -> SSS) */}
-          <div>
-            <div className="text-xs font-extrabold uppercase tracking-wider opacity-60 mb-3">
-              Rank Photo &amp; Aura Evolution (F → E → D → C → B → A → S → SS → SSS)
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {RANK_TIERS.map((tier, idx) => {
-                const unlocked = idx <= currentIdx;
-                const isCurrent = idx === currentIdx;
-                return (
-                  <div
-                    key={tier.rank}
-                    className={`rounded-2xl border overflow-hidden transition ${
-                      isCurrent
-                        ? 'border-[#E5A035] ring-2 ring-[#E5A035]/40'
-                        : unlocked
-                        ? isNight
-                          ? 'border-white/15 bg-white/5'
-                          : 'border-black/10 bg-white'
-                        : isNight
-                        ? 'border-white/8 bg-white/3 opacity-50'
-                        : 'border-black/5 bg-white/50 opacity-55'
-                    }`}
-                  >
-                    <div className="relative h-32 bg-[#0B0E14]">
-                      {unlocked && tier.video ? (
-                        <video
-                          src={tier.video}
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                          poster={tier.photo}
-                          className="w-full h-full object-contain bg-[#0B0E14]"
-                        />
-                      ) : (
-                        <img
-                          src={tier.photo}
-                          alt={tier.gameTitle}
-                          className={`w-full h-full object-cover ${unlocked ? '' : 'grayscale'}`}
-                        />
-                      )}
-                      <span
-                        className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-black ${tier.badgeClass}`}
-                      >
-                        {tier.rank}
-                      </span>
-                      <span className="absolute top-2 right-2">
-                        {unlocked ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        ) : (
-                          <Lock className="w-3.5 h-3.5 text-white/75" />
-                        )}
-                      </span>
-                    </div>
-                    <div className="p-2.5">
-                      <div className="text-xs font-extrabold leading-tight">
-                        {tier.rank} — {tier.auraName || tier.label}
-                      </div>
-                      <div className="text-[10px] opacity-65 truncate mt-0.5">{tier.gameTitle}</div>
-                      <div className="text-[10px] font-bold text-[#E5A035] mt-1">
-                        {tier.minScore}+ pts
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        </section>
       </div>
-    </div>
+    </dialog>
   );
 }

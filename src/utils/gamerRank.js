@@ -1,51 +1,11 @@
-const HARDCORE_KEYWORDS = [
-  'elden ring',
-  'dark souls',
-  'sekiro',
-  'bloodborne',
-  'demon',
-  'lies of p',
-  'nioh',
-  'hollow knight',
-  'cuphead',
-  'armored core',
-  'sifu',
-  'monster hunter',
-  'returnal',
-  'devil may cry',
-  'celeste',
-  'hades',
-  'doom eternal',
-  'ghostrunner',
-  'ninja gaiden',
-  'black myth',
-  'wukong',
-];
-
 export const RANK_TIERS = [
-  {
-    rank: 'F',
-    auraName: 'Dormant',
-    label: 'Dormant',
-    minScore: 0,
-    gameTitle: 'Stardew Valley',
-    photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg',
-    video: '/ranks/f.mp4',
-    badgeClass: 'bg-[#808080] text-white',
-    auraColor: '#808080',
-    auraSecondary: '#525252',
-    auraEffect: 'Dormant • Faint smoke',
-    auraClass: 'aura-f',
-    description: 'Dormant aura — starter PC journey. Add and play games to awaken your power.',
-  },
   {
     rank: 'E',
     auraName: 'Awakening',
-    label: 'Awakening',
-    minScore: 30,
+    label: 'Beginner',
+    minScore: 0,
     gameTitle: 'Terraria',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg',
-    video: '/ranks/e.mp4',
     badgeClass: 'bg-[#32CD32] text-[#141414]',
     auraColor: '#32CD32',
     auraSecondary: '#16A34A',
@@ -56,11 +16,10 @@ export const RANK_TIERS = [
   {
     rank: 'D',
     auraName: 'Spirit',
-    label: 'Spirit',
-    minScore: 80,
+    label: 'Rookie',
+    minScore: 500,
     gameTitle: 'Portal 2',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg',
-    video: '/ranks/d.mp4',
     badgeClass: 'bg-[#0088FF] text-white',
     auraColor: '#0088FF',
     auraSecondary: '#00D4FF',
@@ -71,12 +30,10 @@ export const RANK_TIERS = [
   {
     rank: 'C',
     auraName: 'Arcane',
-    label: 'Arcane',
-    minRank: 'C',
-    minScore: 150,
+    label: 'Explorer',
+    minScore: 1500,
     gameTitle: "Assassin's Creed II",
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/33230/header.jpg',
-    video: '/ranks/c.mp4',
     badgeClass: 'bg-[#A020F0] text-white',
     auraColor: '#A020F0',
     auraSecondary: '#D946EF',
@@ -87,11 +44,10 @@ export const RANK_TIERS = [
   {
     rank: 'B',
     auraName: 'Bloodlust',
-    label: 'Bloodlust',
-    minScore: 250,
+    label: 'Adventurer',
+    minScore: 3000,
     gameTitle: "Assassin's Creed Valhalla",
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2208920/header.jpg',
-    video: '/ranks/b.mp4',
     badgeClass: 'bg-[#FF1744] text-white',
     auraColor: '#FF1744',
     auraSecondary: '#FF5252',
@@ -102,11 +58,10 @@ export const RANK_TIERS = [
   {
     rank: 'A',
     auraName: 'Inferno',
-    label: 'Inferno',
-    minScore: 380,
+    label: 'Veteran',
+    minScore: 5000,
     gameTitle: 'Red Dead Redemption 2',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1174180/header.jpg',
-    video: '/ranks/a.mp4',
     badgeClass: 'bg-[#FF8C00] text-[#141414]',
     auraColor: '#FF8C00',
     auraSecondary: '#FFB300',
@@ -117,11 +72,10 @@ export const RANK_TIERS = [
   {
     rank: 'S',
     auraName: 'Divine',
-    label: 'Divine',
-    minScore: 540,
+    label: 'Elite',
+    minScore: 10000,
     gameTitle: 'Dark Souls III',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/374320/header.jpg',
-    video: '/ranks/s.mp4',
     badgeClass: 'bg-[#FFD700] text-[#141414]',
     auraColor: '#FFD700',
     auraSecondary: '#FFF099',
@@ -132,11 +86,10 @@ export const RANK_TIERS = [
   {
     rank: 'SS',
     auraName: 'Abyssal',
-    label: 'Abyssal',
-    minScore: 740,
+    label: 'Master',
+    minScore: 20000,
     gameTitle: 'Sekiro: Shadows Die Twice',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/814380/header.jpg',
-    video: '/ranks/ss.mp4',
     badgeClass: 'bg-[#100010] text-[#FF003C] border border-[#FF003C]',
     auraColor: '#FF003C',
     auraSecondary: '#100010',
@@ -147,11 +100,10 @@ export const RANK_TIERS = [
   {
     rank: 'SSS',
     auraName: 'Transcendent',
-    label: 'Transcendent',
-    minScore: 980,
+    label: 'Legend',
+    minScore: 50000,
     gameTitle: 'Devil May Cry 5',
     photo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/601150/header.jpg',
-    video: '/ranks/sss.mp4',
     badgeClass: 'bg-gradient-to-r from-[#FF0080] via-[#FFFFFF] to-[#00E5FF] text-[#141414]',
     auraColor: '#FFFFFF',
     auraSecondary: '#FF0080',
@@ -159,72 +111,81 @@ export const RANK_TIERS = [
     auraClass: 'aura-sss',
     description: 'Transcendent (Devil Rank) — cosmic white + RGB rainbow reality distortion.',
   },
-];
+].map((tier, index) => {
+  const code = tier.rank.toLowerCase();
+  const base = '/ranks/aetherion/';
+  return {
+    ...tier,
+    minGames: index * 3,
+    outfitId: 'rank-' + code,
+    poster: base + code + '.webp',
+    video: base + code + '.mp4',
+    promotion: index ? base + 'up-' + code + '.mp4' : null,
+  };
+});
 
-export function isDifficultGame(game) {
-  const title = String(game?.title || '').toLowerCase();
-  const genre = String(game?.genre || '').toLowerCase();
-  const notes = String(game?.personalNotes || '').toLowerCase();
-  return (
-    HARDCORE_KEYWORDS.some((kw) => title.includes(kw)) ||
-    genre.includes('souls') ||
-    notes.includes('hard') ||
-    notes.includes('nightmare') ||
-    notes.includes('difficult')
-  );
+export function equippedTier(outfitId, currentIdx) {
+  const index = RANK_TIERS.findIndex((tier) => tier.outfitId === outfitId);
+  return RANK_TIERS[index >= 0 && index <= currentIdx ? index : currentIdx];
 }
 
+// One entry may pass several thresholds. Each clip begins at the preceding tier.
+export function rankSteps(from, to) {
+  const start = RANK_TIERS.findIndex((tier) => tier.rank === from?.rank);
+  const end = RANK_TIERS.findIndex((tier) => tier.rank === to?.rank);
+  if (start < 0 || end <= start) return [];
+  return RANK_TIERS.slice(start + 1, end + 1);
+}
+
+export const REWARDS = [
+  { key: 'chapters', label: 'Chapter completed', xp: 50 },
+  { key: 'games', label: 'Game completed', xp: 500 },
+  { key: 'journeys', label: 'Journey finished', xp: 1000 },
+  { key: 'reviews', label: 'Review written', xp: 100 },
+  { key: 'perfect', label: '100% completion', xp: 250 },
+];
+
+export const SYNC_MS = 60_000;
+export const LEADERBOARD_MS = 300_000;
+
+export function getTierIndex(xp, games) {
+  return RANK_TIERS.findLastIndex(tier => xp >= tier.minScore && games >= tier.minGames);
+}
+
+function normalize(value) {
+  return String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Rebuild from saved evidence. Repeated saves and edits never add a second reward.
 export function computeGamerRank(journeys = []) {
-  let score = 0;
-  let difficultCount = 0;
-  let completedCount = 0;
+  const earned = Object.fromEntries(REWARDS.map(({key}) => [key, new Set()]));
   let totalHours = 0;
-
-  for (const g of journeys) {
-    const hrs = Math.max(0, Number(g.hoursPlayed) || 0);
-    totalHours += hrs;
-
-    const hard = isDifficultGame(g);
-    if (hard) difficultCount += 1;
-
-    if (g.status === 'played') {
-      completedCount += 1;
-      score += hard ? 180 : 95;
-    } else if (g.status === 'playing') {
-      score += hard ? 110 : 55;
-    } else {
-      score += 15;
-    }
-
-    score += Math.min(120, Math.round(hrs * 1.5));
+  const titles = new Map();
+  for (const game of journeys) {
+    if (Number(game.steamAppId) > 0) titles.set(normalize(game.title), 'steam:' + Number(game.steamAppId));
   }
-
-  score += difficultCount * 60;
-
-  let currentIdx = 0;
-  for (let i = 0; i < RANK_TIERS.length; i += 1) {
-    if (score >= RANK_TIERS[i].minScore) {
-      currentIdx = i;
+  for (const game of journeys) {
+    totalHours += Math.max(0, Number(game.hoursPlayed) || 0);
+    const title = normalize(game.title);
+    const key = Number(game.steamAppId) > 0 ? 'steam:' + Number(game.steamAppId)
+      : titles.get(title) || 'title:' + (title || game.id);
+    if (game.status === 'played') {
+      earned.games.add(key);
+      if (game.journeyFinished === true) earned.journeys.add(key);
+    }
+    if (game.status !== 'upcoming' && Number(game.progress) === 100) earned.perfect.add(key);
+    if (normalize(game.review)) earned.reviews.add(key);
+    for (const log of game.logs || []) {
+      if (log.chapterCompleted === true && normalize(log.title)) {
+        earned.chapters.add(JSON.stringify([key, normalize(log.title)]));
+      }
     }
   }
-
-  const current = RANK_TIERS[currentIdx];
-  const next = RANK_TIERS[currentIdx + 1] || null;
-  const progressPct = next
-    ? Math.min(
-        100,
-        Math.round(((score - current.minScore) / (next.minScore - current.minScore)) * 100)
-      )
-    : 100;
-
+  const counts = Object.fromEntries(REWARDS.map(({key}) => [key, earned[key].size]));
+  const score = REWARDS.reduce((sum, {key,xp}) => sum + xp * counts[key], 0);
+  const currentIdx = getTierIndex(score, counts.games);
   return {
-    score,
-    difficultCount,
-    completedCount,
-    totalHours,
-    current,
-    next,
-    progressPct,
-    currentIdx,
+    score, counts, totalHours, currentIdx, completedCount: counts.games,
+    current: RANK_TIERS[currentIdx], next: RANK_TIERS[currentIdx + 1] || null,
   };
 }

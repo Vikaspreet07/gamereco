@@ -1,92 +1,104 @@
-import React, { useState } from 'react';
-import { X, Volume2, VolumeX, Sparkles, Trophy } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pause, Play, SkipForward, X } from 'lucide-react';
+import { rankSteps } from '../utils/gamerRank';
+import RankCrystals from './RankCrystals';
+import useReducedMotion from './useReducedMotion';
 
 export default function RankUpOverlay({ fromRank, toRank, onClose }) {
-  const [muted, setMuted] = useState(false);
+  const dialog = useRef(null);
+  const video = useRef(null);
+  const reduced = useReducedMotion();
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const steps = rankSteps(fromRank, toRank);
+  const promoted = steps.length > 0;
+  const still = reduced || failed;
+  const tier = still ? toRank : steps[index] || toRank;
+  const previous = still ? fromRank : steps[index - 1] || fromRank;
+  const hasNext = !still && index + 1 < steps.length;
+  const title = promoted
+    ? 'Rank ' + previous.rank + ' → ' + tier.rank + ' · ' + tier.label
+    : 'Rank ' + tier.rank + ' · ' + tier.auraName;
 
-  if (!toRank) return null;
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
 
-  // Only show the full-screen golden CONGRATULATIONS! when the character actually ranked up
-  const isRankUpdated = Boolean(fromRank);
+  function advance() {
+    if (hasNext) setIndex(index + 1);
+    else onClose();
+  }
+
+  function toggle() {
+    const player = video.current;
+    if (player.paused) player.play().catch(() => setFailed(true));
+    else player.pause();
+  }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/95 backdrop-blur-2xl p-2 sm:p-5">
-      <div
-        className={`relative w-full h-full max-w-6xl max-h-[92vh] rounded-[28px] overflow-hidden border-2 bg-black shadow-2xl flex items-center justify-center ${toRank.auraClass}`}
-        style={{ borderColor: toRank.auraColor }}
+    <dialog
+      ref={dialog}
+      aria-labelledby="rank-title"
+      onCancel={onClose}
+      className="m-auto max-h-none max-w-none rounded-3xl bg-[#060914] text-white backdrop:bg-black/85"
+    >
+      <section
+        className="overflow-hidden rounded-3xl border"
+        style={{
+          width: 'min(94vw, 530px, calc((96dvh - 66px) * 0.80357))',
+          borderColor: tier.auraColor,
+        }}
       >
-        {/* Full-Body Video Showcase */}
-        <video
-          key={toRank.rank}
-          src="/ranks/full.mp4"
-          autoPlay
-          loop={!isRankUpdated}
-          muted={muted}
-          playsInline
-          preload="auto"
-          onEnded={isRankUpdated ? onClose : undefined}
-          className="w-full h-[85vh] object-contain bg-black"
-        />
-
-        {/* Top Bar Controls */}
-        <div className="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none z-20">
-          <div className="pointer-events-auto px-4 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-[#FFD700]/40 text-white text-xs font-extrabold flex items-center gap-2 shadow-lg">
-            <Sparkles className="w-3.5 h-3.5 text-[#FFD700]" />
-            <span>
-              {isRankUpdated
-                ? `RANK ${fromRank.rank} → RANK ${toRank.rank} • ${toRank.auraName} Aura`
-                : `RANK ${toRank.rank} • ${toRank.auraName} Aura`}
-            </span>
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              className="w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center cursor-pointer transition"
-              title={muted ? 'Unmute' : 'Mute'}
-            >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        <header className="flex items-center gap-1 px-2 h-14">
+          <h2 id="rank-title" aria-live="polite" className="flex-1 min-w-0 pl-1 truncate text-xs sm:text-sm font-bold">
+            {title}
+          </h2>
+          {!still && (
+            <button className="p-2 hover:bg-white/15 rounded-full" type="button" onClick={toggle} aria-label={paused ? 'Play' : 'Pause'}>
+              {paused ? <Play size={18} /> : <Pause size={18} />}
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-full bg-white/95 text-[#141414] text-xs font-bold hover:bg-[#FFD700] transition flex items-center gap-1 cursor-pointer shadow-lg"
-            >
-              <span>Close</span>
-              <X className="w-3.5 h-3.5" />
+          )}
+          {hasNext && (
+            <button className="p-2 hover:bg-white/15 rounded-full" type="button" onClick={advance} aria-label="Next rank">
+              <SkipForward size={18} />
             </button>
-          </div>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close rank animation" className="p-2 bg-white/10 hover:bg-white/20 rounded-full">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="relative aspect-[900/1120]">
+          {still ? (
+            <>
+              <img src={tier.poster} alt={title} className="w-full h-full object-contain" />
+              {promoted && (
+                <p className="absolute bottom-[14%] w-full bg-black/85 py-2 text-center text-[#ffda65] text-sm sm:text-2xl font-black">
+                  CONGRATULATIONS
+                </p>
+              )}
+            </>
+          ) : (
+            <React.Fragment key={tier.rank}>
+              <video
+                ref={video}
+                src={promoted ? tier.promotion : tier.video}
+                poster={(previous || tier).poster}
+                className="w-full h-full object-contain"
+                aria-label={promoted ? 'Congratulations! ' + title : title}
+                muted playsInline autoPlay loop={!promoted}
+                onPlaying={() => setPaused(false)}
+                onPause={() => setPaused(true)}
+                onEnded={promoted ? advance : undefined}
+                onError={() => setFailed(true)}
+              />
+              {promoted && <RankCrystals videoRef={video} />}
+            </React.Fragment>
+          )}
         </div>
-
-        {/* Full-screen Golden Congratulations — ONLY when character rank is updated */}
-        {isRankUpdated && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center px-6 bg-black/35 pointer-events-none">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/65 border border-[#FFD700]/60 text-[#FFD700] text-xs font-extrabold uppercase tracking-[0.22em] mb-3 animate-pulse">
-              <Trophy className="w-4 h-4" />
-              <span>Character Updated</span>
-            </div>
-
-            <h2 className="congrats-gold-text text-4xl sm:text-6xl md:text-7xl font-black uppercase tracking-[0.14em] leading-none">
-              CONGRATULATIONS!
-            </h2>
-
-            <p className="mt-3 text-sm sm:text-base text-white/95 font-semibold drop-shadow-lg">
-              Your character evolved to{' '}
-              <span className="text-[#FFD700] font-extrabold">Rank {toRank.rank}</span> —{' '}
-              <span className="text-white font-bold">{toRank.auraName}</span>
-            </p>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="pointer-events-auto mt-6 px-7 py-3 rounded-full bg-gradient-to-r from-[#FFD700] via-[#FFB300] to-[#FFD700] text-[#141414] text-xs sm:text-sm font-black uppercase tracking-wider shadow-[0_0_28px_rgba(255,215,0,0.75)] hover:scale-105 transition cursor-pointer"
-            >
-              Claim {toRank.auraName} (Rank {toRank.rank})
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      </section>
+    </dialog>
   );
 }

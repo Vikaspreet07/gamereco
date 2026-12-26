@@ -245,6 +245,8 @@ export function readDb() {
   return normalizeDb(JSON.parse(raw));
 }
 
+let pendingPgWrite = Promise.resolve();
+
 export function writeDb(db) {
   pruneExpiredRecords(db);
 
@@ -252,10 +254,13 @@ export function writeDb(db) {
     memoryStore = db;
     const pool = getPgPool();
     if (pool) {
-      pool
-        .query(
-          'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
-          ['main', JSON.stringify(db)]
+      const snapshot = JSON.stringify(db);
+      pendingPgWrite = pendingPgWrite
+        .then(() =>
+          pool.query(
+            'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
+            ['main', snapshot]
+          )
         )
         .catch((err) => {
           console.error('PostgreSQL write error:', err?.message);

@@ -54,6 +54,11 @@ async function apiFetch(path, options = {}) {
 
 export const api = {
   me: () => apiFetch('/api/auth/me'),
+  updateProfile: (payload) =>
+    apiFetch('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   login: (email, password) =>
     apiFetch('/api/auth/login', {
       method: 'POST',
@@ -79,6 +84,8 @@ export const api = {
   searchGames: (query) => apiFetch(`/api/games/search?q=${encodeURIComponent(query)}`),
   getGameDetails: (appId) => apiFetch(`/api/games/details/${appId}`),
 
+  syncRank: () => apiFetch('/api/rank/sync', { method: 'POST' }),
+  leaderboard: () => apiFetch('/api/leaderboard'),
   getJourneys: () => apiFetch('/api/journeys'),
   createJourney: (payload) =>
     apiFetch('/api/journeys', {

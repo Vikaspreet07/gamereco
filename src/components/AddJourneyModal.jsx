@@ -47,41 +47,26 @@ export default function AddJourneyModal({ isAuthenticated, onRequireAuth, onClos
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Load initial popular suggestions
+  // One search per query. A slow older request must not replace newer results.
   useEffect(() => {
+    if (tab !== 'search' || selectedGame) return;
     let active = true;
-    async function loadInitial() {
-      setSearching(true);
+    setSearching(true);
+    const timer = setTimeout(async () => {
       try {
-        const data = await api.searchGames('');
+        const data = await api.searchGames(query);
         if (active) setResults(data.results || []);
       } catch {
-        // ignore
+        if (active) setResults([]);
       } finally {
         if (active) setSearching(false);
       }
-    }
-    loadInitial();
+    }, query ? 350 : 0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, []);
-
-  // Debounced live search
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const data = await api.searchGames(query);
-        setResults(data.results || []);
-      } catch {
-        // ignore
-      } finally {
-        setSearching(false);
-      }
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, tab, selectedGame]);
 
   async function handleSelectResult(item) {
     setSelectedGame(item);
@@ -152,7 +137,7 @@ export default function AddJourneyModal({ isAuthenticated, onRequireAuth, onClos
         metacritic: metacritic ? Number(metacritic) : null,
         status,
         hoursPlayed: Number(hoursPlayed) || 0,
-        progress: status === 'played' ? 100 : status === 'upcoming' ? 0 : Number(progress) || 0,
+        progress: status === 'upcoming' ? 0 : Number(progress) || 0,
         initialLog,
       });
       onCreated(data.journey);
@@ -442,10 +427,10 @@ export default function AddJourneyModal({ isAuthenticated, onRequireAuth, onClos
                     className="w-full px-4 py-2.5 rounded-2xl bg-white border border-black/10 text-sm focus:outline-none focus:ring-2 focus:ring-[#E5A035]"
                   />
                 </div>
-                {status === 'playing' && (
+                {status !== 'upcoming' && (
                   <div>
                     <label className="block text-xs font-semibold text-[#141414]/70 mb-1.5">
-                      Progress ({progress}%)
+                      Completion ({progress}%) · 100% earns 250 XP
                     </label>
                     <input
                       type="range"

@@ -64,7 +64,7 @@ export default function WelcomeView({
         }`}
       />
 
-      <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-10 pt-24 pb-12 min-h-full flex flex-col justify-between gap-10">
+      <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-10 pt-5 pb-20 min-h-full flex flex-col justify-between gap-10">
         {/* Hero Welcome Section */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left: Gamer Copy & CTAs */}
@@ -185,14 +185,17 @@ export default function WelcomeView({
               {featured ? (
                 <div
                   onClick={() => onSelectJourney(featured)}
-                  className="group relative h-44 rounded-2xl overflow-hidden bg-[#141414] cursor-pointer mb-4"
+                  className="group relative h-44 rounded-2xl overflow-hidden cover-placeholder cursor-pointer mb-4"
                 >
                   <img
-                    src={featured.heroImage || featured.coverImage}
+                    key={featured.id}
+                    src={featured.heroImage || featured.coverImage || undefined}
                     alt={featured.title}
                     onError={(e) => {
-                      if (featured.coverImage && e.currentTarget.src !== featured.coverImage) {
+                      if (featured.coverImage && e.currentTarget.getAttribute('src') !== featured.coverImage) {
                         e.currentTarget.src = featured.coverImage;
+                      } else {
+                        e.currentTarget.hidden = true;
                       }
                     }}
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"

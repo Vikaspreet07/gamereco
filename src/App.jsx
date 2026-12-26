@@ -16,8 +16,8 @@ import {
   Compass,
   FolderKanban,
 } from 'lucide-react';
-import { api, getStoredToken, setStoredToken } from './api';
-import { computeGamerRank } from './utils/gamerRank';
+import { api, setStoredToken } from './api';
+import { computeGamerRank, equippedTier, RANK_TIERS, SYNC_MS } from './utils/gamerRank';
 import AuthModal from './components/AuthModal';
 import AddJourneyModal from './components/AddJourneyModal';
 import JourneyDetailModal from './components/JourneyDetailModal';
@@ -69,64 +69,92 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [rankUpEvent, setRankUpEvent] = useState(null);
   const prevRankRef = useRef({ userId: null, rankIdx: null });
-  const [outfitId, setOutfitId] = useState(
-    () => localStorage.getItem('gamereco_character_outfit') || ''
-  );
-  const [characterName, setCharacterName] = useState(
-    () => localStorage.getItem('gamereco_character_name') || ''
-  );
+  const requestRef = useRef(0);
+  const [loadError, setLoadError] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  const characterName = user?.characterName || '';
 
-  function handleChangeOutfit(nextId) {
-    setOutfitId(nextId);
-    localStorage.setItem('gamereco_character_outfit', nextId);
-  }
-
-  function handleChangeCharacterName(nextName) {
-    setCharacterName(nextName);
-    localStorage.setItem('gamereco_character_name', nextName);
+  async function saveProfile(changes) {
+    const { user: updated } = await api.updateProfile(changes);
+    setUser((prev) => prev?.id === updated.id ? updated : prev);
   }
 
   const rankInfo = useMemo(() => computeGamerRank(journeys), [journeys]);
 
+  const equipped = equippedTier(user?.outfitId, rankInfo.currentIdx);
+
+  // Mutations persist immediately. Reconcile the rank summary and other devices
+  // once per minute, without replacing newer edits with an older response.
+  const latestJourneys = useRef(journeys);
+  useEffect(() => { latestJourneys.current = journeys; }, [journeys]);
+  const accountId = user?.id;
   useEffect(() => {
-    if (!user || loading) {
+    setSyncError(false);
+    if (!accountId || isDemo || loading) return;
+    let cancelled = false;
+    let running = false;
+    const timer = setInterval(async () => {
+      if (running) return;
+      running = true;
+      const before = latestJourneys.current;
+      try {
+        const data = await api.syncRank();
+        if (cancelled || data.userId !== accountId) return;
+        setJourneys(current => current === before ? data.journeys : current);
+        setSyncError(false);
+      } catch {
+        if (!cancelled) setSyncError(true);
+      } finally {
+        running = false;
+      }
+    }, SYNC_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [accountId, isDemo, loading]);
+
+  useEffect(() => {
+    if (!user || loading || isDemo || loadError) {
+      setRankUpEvent(null);
       prevRankRef.current = { userId: null, rankIdx: null };
       return;
     }
     const prev = prevRankRef.current;
     if (prev.userId === user.id && prev.rankIdx !== null && rankInfo.currentIdx > prev.rankIdx) {
       setRankUpEvent({
-        fromRank: { rank: ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'][prev.rankIdx] },
+        fromRank: RANK_TIERS[prev.rankIdx],
         toRank: rankInfo.current,
       });
     }
     prevRankRef.current = { userId: user.id, rankIdx: rankInfo.currentIdx };
-  }, [user, loading, rankInfo]);
+  }, [user, loading, isDemo, loadError, rankInfo]);
 
-  async function loadSessionAndJourneys() {
+  async function loadSessionAndJourneys(signedInUser) {
+    const request = ++requestRef.current;
     setLoading(true);
+    setLoadError(false);
+    prevRankRef.current = { userId: null, rankIdx: null };
     try {
-      try {
-        const meData = await api.me();
-        setUser(meData.user);
-      } catch {
-        setStoredToken(null);
-        setUser(null);
-      }
+      const account = signedInUser || (await api.me().catch(() => null))?.user;
+      if (request !== requestRef.current) return;
       const data = await api.getJourneys();
+      if (request !== requestRef.current) return;
       const list = data.journeys || [];
+      setUser(data.isDemo ? null : account || null);
       setJourneys(list);
       setIsDemo(Boolean(data.isDemo));
-      if (list.length > 0) {
-        setActiveId((prev) => (list.some((j) => j.id === prev) ? prev : list[0].id));
-      }
+      setActiveId(list[0]?.id ?? null);
+    } catch {
+      if (request !== requestRef.current) return;
+      setJourneys([]);
+      setUser(null);
+      setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     loadSessionAndJourneys();
+    return () => { requestRef.current += 1; };
   }, []);
 
   const filteredJourneys = useMemo(() => {
@@ -138,10 +166,9 @@ export default function App() {
     return (
       filteredJourneys.find((j) => j.id === activeId) ||
       filteredJourneys[0] ||
-      journeys[0] ||
       null
     );
-  }, [filteredJourneys, journeys, activeId]);
+  }, [filteredJourneys, activeId]);
 
   const totalHours = useMemo(
     () => journeys.reduce((sum, j) => sum + (Number(j.hoursPlayed) || 0), 0),
@@ -156,17 +183,16 @@ export default function App() {
     }
     setStoredToken(null);
     setUser(null);
+    setJourneys([]);
+    setShowProfileModal(false);
+    setDetailJourney(null);
     await loadSessionAndJourneys();
   }
 
-  async function handleAuthSuccess(loggedInUser) {
-    setUser(loggedInUser);
+  function handleAuthSuccess(loggedInUser) {
     setAuthModal(null);
-    const data = await api.getJourneys();
-    const list = data.journeys || [];
-    setJourneys(list);
-    setIsDemo(Boolean(data.isDemo));
-    if (list.length > 0) setActiveId(list[0].id);
+    setDetailJourney(null);
+    loadSessionAndJourneys(loggedInUser);
   }
 
   function handleJourneyCreated(newJourney) {
@@ -201,7 +227,7 @@ export default function App() {
   const isNight = theme === 'night';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#181715] p-2 sm:p-4 flex items-center justify-center">
+    <div className="relative w-screen h-dvh overflow-hidden bg-[#181715] p-2 sm:p-4 flex items-center justify-center">
       {/* Ambient Blurred Outer Backdrop (matching the video's outer frame glow) */}
       <div
         className="absolute inset-0 bg-cover bg-center scale-110 blur-3xl opacity-55 transition-all duration-700 pointer-events-none"
@@ -219,138 +245,43 @@ export default function App() {
 
       {/* Main White-Bordered Rounded App Frame with Animated Rank Aura */}
       <div
-        className={`relative z-10 w-full h-full max-w-[1440px] rounded-[26px] sm:rounded-[34px] border-[3px] sm:border-[4px] border-white/95 overflow-hidden bg-[#141414] transition-all duration-700 ${rankInfo.current.auraClass}`}
+        className={`relative z-10 grid grid-rows-[auto_minmax(0,1fr)] grid-cols-[minmax(0,1fr)] w-full h-full max-w-[1440px] rounded-[26px] sm:rounded-[34px] border-[3px] sm:border-[4px] border-white/95 overflow-hidden bg-[#141414] transition-all duration-700 ${rankInfo.current.auraClass}`}
       >
-        {/* Top-Center Signature White Notch */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('welcome')}
-            className={`px-6 sm:px-8 pt-1.5 pb-2.5 rounded-b-[22px] shadow-md flex items-center gap-2 cursor-pointer transition ${
-              isNight && viewMode !== 'hero'
-                ? 'bg-[#17171B] text-white hover:bg-[#1F1F24] border-x border-b border-white/15'
-                : 'bg-white text-[#141414] hover:bg-[#FAF9F6]'
-            }`}
-            title="gamereco Welcome"
-          >
-            <img
-              src="/logo.png"
-              alt="gamereco logo"
-              className="w-6 h-6 rounded-lg object-cover bg-[#0F1C2E]"
-            />
-            <span className="text-xs sm:text-sm font-extrabold tracking-tight">gamereco</span>
+        <header className={'vault-header ' + (isLightHeader ? 'bg-[#F2F0EC] text-[#141414]' : 'bg-[#0E0E10] text-white')}>
+          <button type="button" className="vault-brand" onClick={() => setViewMode('welcome')} aria-label="Gamereco home">
+            <img src="/logo.png" alt="" width="36" height="36" />
+            <span>gamereco</span>
           </button>
-        </div>
 
-        {/* Top Navigation Bar */}
-        <header className="absolute top-4 left-4 right-4 sm:top-5 sm:left-6 sm:right-6 z-30 flex items-center justify-between gap-3 pointer-events-none">
-          {/* Top-Left Pill Nav */}
-          <nav
-            className={`pointer-events-auto flex items-center gap-1 p-1 rounded-full backdrop-blur-md border transition overflow-x-auto no-scrollbar max-w-[60vw] sm:max-w-none ${
-              isLightHeader
-                ? 'bg-white/90 border-black/10 text-[#141414] shadow-sm'
-                : 'bg-black/35 border-white/15 text-white'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('welcome')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
-                viewMode === 'welcome'
-                  ? isLightHeader
-                    ? 'bg-[#141414] text-white'
-                    : 'bg-white text-[#141414] shadow-xs'
-                  : isLightHeader
-                  ? 'text-[#141414]/70 hover:text-[#141414]'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5 text-[#E5A035]" />
-              <span>Welcome</span>
-            </button>
-
+          <nav aria-label="Main navigation" className={'vault-nav ' + (isLightHeader ? 'bg-white border-black/10' : 'bg-white/5 border-white/15')}>
             {[
-              { id: 'all', label: 'Journeys' },
-              { id: 'playing', label: 'Playing' },
-              { id: 'played', label: 'Played' },
-              { id: 'upcoming', label: 'Upcoming' },
-            ].map((item) => {
-              const active = viewMode === 'hero' && statusFilter === item.id;
+              ['welcome', 'Welcome', Compass],
+              ['hero', 'Journeys', Gamepad2, 'all'],
+              ['hero', 'Playing', null, 'playing'],
+              ['hero', 'Played', null, 'played'],
+              ['hero', 'Upcoming', null, 'upcoming'],
+              ['library', 'Library', Library],
+              ['sagas', 'Sagas', FolderKanban],
+              ['hub', 'Hub', LayoutGrid],
+            ].map(([mode, label, Icon, filter]) => {
+              const selected = viewMode === mode && (!filter || filter === statusFilter);
               return (
-                <button
-                  key={item.id}
-                  type="button"
+                <button key={label} type="button" className={Icon ? 'page-tab' : 'status-tab'}
+                  aria-current={selected ? 'page' : undefined}
+                  data-section={viewMode === mode ? mode : undefined}
                   onClick={() => {
-                    setViewMode('hero');
-                    setStatusFilter(item.id);
-                  }}
-                  className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
-                    active
-                      ? isLightHeader
-                        ? 'bg-[#141414] text-white'
-                        : 'bg-white text-[#141414] shadow-xs'
-                      : isLightHeader
-                      ? 'text-[#141414]/70 hover:text-[#141414]'
-                      : 'text-white/80 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  {item.label}
+                    setViewMode(mode);
+                    if (filter) setStatusFilter(filter);
+                  }}>
+                  {Icon && <Icon aria-hidden="true" size={15} />}
+                  {label}
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              onClick={() => setViewMode('library')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
-                viewMode === 'library'
-                  ? isLightHeader
-                    ? 'bg-[#141414] text-white'
-                    : 'bg-white text-[#141414] shadow-xs'
-                  : isLightHeader
-                  ? 'text-[#141414]/70 hover:text-[#141414]'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Library className="w-3.5 h-3.5 text-[#E5A035]" />
-              <span className="hidden sm:inline">Library</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode('sagas')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
-                viewMode === 'sagas'
-                  ? isLightHeader
-                    ? 'bg-[#141414] text-white'
-                    : 'bg-white text-[#141414] shadow-xs'
-                  : isLightHeader
-                  ? 'text-[#141414]/70 hover:text-[#141414]'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <FolderKanban className="w-3.5 h-3.5 text-[#E5A035]" />
-              <span className="hidden sm:inline">Sagas</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setViewMode(viewMode === 'hub' ? 'hero' : 'hub')}
-              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
-                viewMode === 'hub'
-                  ? 'bg-[#E5A035] text-[#141414] shadow-xs'
-                  : isLightHeader
-                  ? 'text-[#141414]/70 hover:text-[#141414]'
-                  : 'text-white/85 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Hub</span>
-            </button>
           </nav>
 
           {/* Top-Right Actions (Theme Toggle + Add Journey + Login / Sign up) */}
-          <div className="pointer-events-auto flex items-center gap-2">
+          <div className="vault-actions flex items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={toggleTheme}
@@ -366,6 +297,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
+              aria-label="Add journey"
               className={`px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md border transition cursor-pointer ${
                 isLightHeader
                   ? 'bg-white border-black/10 text-[#141414] hover:bg-[#E5A035] hover:border-[#E5A035]'
@@ -388,18 +320,17 @@ export default function App() {
                   type="button"
                   onClick={() => setShowProfileModal(true)}
                   className="flex items-center gap-2 pr-1.5 rounded-full hover:opacity-85 transition cursor-pointer"
-                  title={`Rank ${rankInfo.current.rank} (${rankInfo.current.label}) — Click to customize Character & Clothes`}
+                  title={`Rank ${rankInfo.current.rank} (${rankInfo.current.label}) — View ranks and customize your character`}
                 >
                   <GamerCharacter
-                    outfitId={outfitId}
-                    rank={rankInfo.current}
+                    rank={equipped}
                     size="sm"
                   />
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${rankInfo.current.badgeClass}`}>
                     {rankInfo.current.rank}
                   </span>
-                  <span className="text-xs font-semibold max-w-[90px] truncate hidden md:inline">
-                    {characterName.trim() || rankInfo.current.auraName}
+                  <span className="text-xs font-semibold max-w-[90px] truncate hidden lg:inline">
+                    {characterName.trim() || equipped.auraName}
                   </span>
                 </button>
                 <button
@@ -481,7 +412,7 @@ export default function App() {
           />
         ) : (
           /* VIEW 2: VIDEO-THEMED HERO STAGE & GLASSMORPHIC DOCK */
-          <div className="relative w-full h-full flex flex-col justify-between">
+          <div className="relative w-full h-full flex flex-col justify-between overflow-y-auto">
             {/* Full-Bleed Atmospheric Game Hero Artwork */}
             {activeJourney ? (
               <img
@@ -489,8 +420,10 @@ export default function App() {
                 src={heroBg}
                 alt={activeJourney.title}
                 onError={(e) => {
-                  if (activeJourney.coverImage && e.currentTarget.src !== activeJourney.coverImage) {
+                  if (activeJourney.coverImage && e.currentTarget.getAttribute('src') !== activeJourney.coverImage) {
                     e.currentTarget.src = activeJourney.coverImage;
+                  } else {
+                    e.currentTarget.hidden = true;
                   }
                 }}
                 className="absolute inset-0 w-full h-full object-cover transition-opacity duration-700"
@@ -502,9 +435,19 @@ export default function App() {
             {/* Editorial Scrims for Legibility */}
             <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/25 to-black/75" />
 
+            <div className="hero-filters relative z-20 justify-center gap-1 p-2 text-white">
+              {['all','playing','played','upcoming'].map((status) => (
+                <button key={status} type="button" aria-pressed={statusFilter === status}
+                  onClick={() => setStatusFilter(status)}
+                  className="rounded-full bg-black/65 px-2 py-1.5 text-[11px] capitalize aria-pressed:bg-amber-400 aria-pressed:text-black">
+                  {status}
+                </button>
+              ))}
+            </div>
+
             {/* Demo Banner Hint if not logged in */}
             {isDemo && !user && (
-              <div className="relative z-20 pt-16 sm:pt-18 flex justify-center pointer-events-none">
+              <div className="relative z-20 pt-3 flex justify-center pointer-events-none">
                 <button
                   type="button"
                   onClick={() => setAuthModal('signup')}
@@ -555,6 +498,11 @@ export default function App() {
                     <ArrowUpRight className="w-3.5 h-3.5 text-[#E5A035] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition" />
                   </button>
                 </>
+              ) : journeys.length > 0 ? (
+                <div className="text-white">
+                  <p className="text-xl font-bold">No games in this category yet.</p>
+                  <button className="mt-4 rounded-full bg-[#E5A035] text-black px-4 py-2" onClick={() => setStatusFilter('all')}>Show all journeys</button>
+                </div>
               ) : (
                 <div className="text-center">
                   <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white">
@@ -694,26 +642,32 @@ export default function App() {
         )}
       </div>
 
+      {loadError && (
+        <div role="alert" className="fixed bottom-6 z-50 flex gap-4 rounded-2xl bg-zinc-900 p-4 text-sm text-white">
+          Couldn’t load your journeys.
+          <button className="font-bold text-amber-300" onClick={() => loadSessionAndJourneys()}>Retry</button>
+        </div>
+      )}
+
       {/* Modals */}
       {showProfileModal && user && (
         <ProfileModal
           theme={theme}
           user={user}
           journeys={journeys}
-          outfitId={outfitId}
-          onChangeOutfit={handleChangeOutfit}
-          characterName={characterName}
-          onChangeCharacterName={handleChangeCharacterName}
-          onPreviewRankUp={() => {
-            setShowProfileModal(false);
-            setRankUpEvent({ fromRank: null, toRank: rankInfo.current });
-          }}
+          rankInfo={rankInfo}
+          syncError={syncError}
+          equipped={equipped}
+          onSave={saveProfile}
+          onPreview={(tier, fromRank = null) => setRankUpEvent({ fromRank, toRank: tier })}
+          previewOpen={Boolean(rankUpEvent)}
           onClose={() => setShowProfileModal(false)}
         />
       )}
 
       {rankUpEvent && (
         <RankUpOverlay
+          key={rankUpEvent.toRank.rank}
           fromRank={rankUpEvent.fromRank}
           toRank={rankUpEvent.toRank}
           onClose={() => setRankUpEvent(null)}

@@ -1,3 +1,4 @@
+import { computeGamerRank } from '../src/utils/gamerRank.js';
 import express from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -254,6 +255,8 @@ function sanitizeUser(user) {
     email: user.email,
     role: user.role || 'user',
     mfaEnabled: Boolean(user.mfaEnabled),
+    characterName: user.characterName || '',
+    outfitId: user.outfitId || '',
     createdAt: user.createdAt,
   };
 }
@@ -487,19 +490,37 @@ app.post('/api/auth/logout-all', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/health/db', (req, res) => {
+  res.json({
+    storage: process.env.DATABASE_URL ? 'postgresql' : 'local-json',
+    persistent: Boolean(process.env.DATABASE_URL) || !process.env.VERCEL,
+  });
+});
+
 app.get('/api/auth/me', (req, res) => {
   const user = getAuthUser(req);
   if (!user) return res.status(401).json({ error: 'Not authenticated' });
   ensureCsrfCookie(req, res);
+  const db = readDb();
+  const fullUser = db.users.find((u) => u.id === user.id) || user;
   res.json({
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      mfaEnabled: user.mfaEnabled,
-    },
+    user: sanitizeUser(fullUser),
   });
+});
+
+app.patch('/api/auth/profile', requireAuth, (req, res) => {
+  const db = readDb();
+  const idx = db.users.findIndex((u) => u.id === req.auth.user.id);
+  if (idx === -1) return res.status(404).json({ error: 'User not found.' });
+
+  if (req.body?.characterName !== undefined) {
+    db.users[idx].characterName = clampString(req.body.characterName, 24);
+  }
+  if (req.body?.outfitId !== undefined) {
+    db.users[idx].outfitId = clampString(req.body.outfitId, 40);
+  }
+  writeDb(db);
+  res.json({ user: sanitizeUser(db.users[idx]) });
 });
 
 // --- MFA (TOTP) ROUTES ---
@@ -724,6 +745,38 @@ app.get('/api/games/details/:appId', async (req, res) => {
   }
 });
 
+// Only saved activities determine rank. Clients never submit an XP total.
+app.post('/api/rank/sync', requireAuth, (req, res) => {
+  const db = readDb();
+  const player = db.users.find(u => u.id === req.auth.user.id);
+  const journeys = db.journeys.filter(j => j.userId === player.id)
+    .sort((a,b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+  const { current, completedCount, score } = computeGamerRank(journeys);
+  const previous = player.rankSummary;
+  if (previous?.xp !== score || previous.games !== completedCount || previous.rank !== current.rank) {
+    player.rankSummary = { xp: score, games: completedCount, rank: current.rank };
+    writeDb(db);
+  }
+  res.json({ userId: player.id, journeys, summary: player.rankSummary });
+});
+
+app.get('/api/leaderboard', requireAuth, (req, res) => {
+  const db = readDb();
+  const games = new Map();
+  for (const game of db.journeys) {
+    if (!games.has(game.userId)) games.set(game.userId, []);
+    games.get(game.userId).push(game);
+  }
+  const rows = db.users.map((u, i) => {
+    const { current, score, completedCount } = computeGamerRank(games.get(u.id));
+    const me = req.auth.user.id === u.id;
+    return { player: me ? 'You' : 'Player ' + (i + 1), me, xp: score, rank: current.rank, games: completedCount };
+  }).sort((a,b) => b.xp - a.xp || b.games - a.games);
+  const entries = rows.map((row, index) => ({ ...row, place: index + 1 }))
+    .filter(row => row.place <= 10 || row.me);
+  res.set('Cache-Control', 'private, no-store').json({ entries });
+});
+
 // --- JOURNEYS ROUTES ---
 
 app.get('/api/journeys', (req, res) => {
@@ -888,7 +941,9 @@ app.post('/api/journeys', requireAuth, (req, res) => {
     developer: clampString(body.developer, 120),
     releaseDate: clampString(body.releaseDate, 40),
     hoursPlayed: Math.min(100000, Math.max(0, Number(body.hoursPlayed) || 0)),
-    progress: status === 'played' ? 100 : Math.min(100, Math.max(0, Number(body.progress) || 0)),
+    review: typeof body.review === 'string' ? clampString(body.review, 1500) : '',
+    journeyFinished: status === 'played' && body.journeyFinished === true,
+    progress: status === 'upcoming' ? 0 : Math.min(100, Math.max(0, Number(body.progress) || 0)),
     rating: Math.min(5, Math.max(0, Number(body.rating) || 0)),
     metacritic: Number.isFinite(Number(body.metacritic)) ? Number(body.metacritic) : null,
     logs: body.initialLog?.trim()
@@ -944,9 +999,10 @@ app.patch('/api/journeys/:id', requireAuth, (req, res) => {
   if (req.body.coverImage !== undefined) updated.coverImage = clampString(req.body.coverImage, 600);
   if (req.body.heroImage !== undefined) updated.heroImage = clampString(req.body.heroImage, 600);
 
-  if (updated.status === 'played' && req.body.progress === undefined) {
-    updated.progress = 100;
-  }
+  if (typeof req.body.review === 'string') updated.review = clampString(req.body.review, 1500);
+  if (typeof req.body.journeyFinished === 'boolean') updated.journeyFinished = req.body.journeyFinished;
+  if (updated.status !== 'played') updated.journeyFinished = false;
+  if (updated.status === 'upcoming') updated.progress = 0;
   db.journeys[idx] = updated;
   writeDb(db);
   res.json({ journey: updated });
@@ -956,6 +1012,10 @@ app.post('/api/journeys/:id/logs', requireAuth, (req, res) => {
   const user = req.auth.user;
   const { title, note, hoursAdded } = req.body || {};
   const cleanTitle = clampString(title, 140);
+  const chapterCompleted = req.body?.chapterCompleted === true;
+  if (chapterCompleted && !cleanTitle) {
+    return res.status(400).json({ error: 'Enter a chapter name to record completion.' });
+  }
   const cleanNote = clampString(note, 800);
   if (!cleanTitle && !cleanNote) {
     return res.status(400).json({ error: 'Log title or note is required.' });
@@ -970,6 +1030,7 @@ app.post('/api/journeys/:id/logs', requireAuth, (req, res) => {
     id: `log-${crypto.randomUUID()}`,
     date: new Date().toISOString().slice(0, 10),
     title: cleanTitle || 'Session Update',
+    chapterCompleted,
     note: cleanNote,
     hoursAdded: hours,
   };

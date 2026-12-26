@@ -28,6 +28,9 @@ export default function JourneyDetailModal({
   onDeleted,
 }) {
   const [status, setStatus] = useState(journey.status);
+  const [review, setReview] = useState(journey.review || '');
+  const [finished, setFinished] = useState(Boolean(journey.journeyFinished));
+  const [chapter, setChapter] = useState(false);
   const [progress, setProgress] = useState(journey.progress ?? 0);
   const [hoursPlayed, setHoursPlayed] = useState(journey.hoursPlayed ?? 0);
   const [rating, setRating] = useState(journey.rating ?? 0);
@@ -52,12 +55,16 @@ export default function JourneyDetailModal({
     try {
       const data = await api.updateJourney(journey.id, {
         status,
-        progress: status === 'played' ? 100 : Number(progress),
+        progress: status === 'upcoming' ? 0 : Number(progress),
+        review,
+        journeyFinished: status === 'played' && finished,
         hoursPlayed: Number(hoursPlayed),
         rating: Number(rating),
         description,
         personalNotes,
       });
+      setFinished(Boolean(data.journey.journeyFinished));
+      setProgress(data.journey.progress);
       onUpdated(data.journey);
     } catch (err) {
       setError(err.message);
@@ -78,11 +85,13 @@ export default function JourneyDetailModal({
     try {
       const data = await api.addJourneyLog(journey.id, {
         title: logTitle,
+        chapterCompleted: chapter,
         note: logNote,
         hoursAdded: Number(logHours) || 0,
       });
       setHoursPlayed(data.journey.hoursPlayed);
       setLogTitle('');
+      setChapter(false);
       setLogNote('');
       setLogHours('2');
       onUpdated(data.journey);
@@ -123,6 +132,7 @@ export default function JourneyDetailModal({
           <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-black/35 to-black/20" />
 
           <button
+            aria-label="Close game details"
             onClick={onClose}
             className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white flex items-center justify-center transition cursor-pointer"
           >
@@ -252,20 +262,32 @@ export default function JourneyDetailModal({
               {status !== 'upcoming' && (
                 <div>
                   <div className="flex justify-between text-[11px] font-semibold text-[#141414]/65 mb-1">
-                    <span>Completion</span>
-                    <span>{status === 'played' ? 100 : progress}%</span>
+                    <span>100% completion · +250 XP</span>
+                    <span>{progress}%</span>
                   </div>
                   <input
                     type="range"
                     min="0"
                     max="100"
-                    value={status === 'played' ? 100 : progress}
+                    aria-label="Game completion" value={progress}
                     onChange={(e) => setProgress(Number(e.target.value))}
                     className="w-full accent-[#E5A035]"
                   />
                 </div>
               )}
 
+              {status === 'played' && (
+                <label className="flex gap-2 text-xs items-center font-semibold">
+                  <input type="checkbox" checked={finished} onChange={e => setFinished(e.target.checked)} />
+                  Journey finished · +1,000 XP
+                </label>
+              )}
+              <label className="block text-xs font-semibold">
+                Game review · +100 XP
+                <textarea rows={3} maxLength={1500} value={review} onChange={e => setReview(e.target.value)}
+                  placeholder="What did you think of the game?"
+                  className="mt-2 w-full rounded-xl px-3 py-2 bg-[#F2F0EC] font-normal"/>
+              </label>
               <div>
                 <label className="block text-[11px] font-semibold text-[#141414]/65 mb-1">
                   Game Description
@@ -317,7 +339,8 @@ export default function JourneyDetailModal({
                   type="text"
                   value={logTitle}
                   onChange={(e) => setLogTitle(e.target.value)}
-                  placeholder="Milestone (e.g. Cleared Act II)"
+                  required={chapter} maxLength={140}
+                  placeholder={chapter ? 'Chapter name or number' : 'Milestone (e.g. Cleared Act II)'}
                   className="sm:col-span-3 px-3.5 py-2.5 rounded-xl bg-[#F2F0EC] text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#E5A035]"
                 />
                 <div className="relative">
@@ -335,13 +358,17 @@ export default function JourneyDetailModal({
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input type="checkbox" checked={chapter} onChange={e => setChapter(e.target.checked)} />
+                Chapter completed · +50 XP per distinct chapter
+              </label>
               <div className="flex gap-2.5">
                 <input
                   type="text"
                   value={logNote}
                   onChange={(e) => setLogNote(e.target.value)}
                   placeholder="What happened in this session?"
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F2F0EC] text-xs focus:outline-none focus:ring-2 focus:ring-[#E5A035]"
+                  className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl bg-[#F2F0EC] text-xs focus:outline-none focus:ring-2 focus:ring-[#E5A035]"
                 />
                 <button
                   type="submit"
@@ -372,7 +399,7 @@ export default function JourneyDetailModal({
                       className="p-3.5 rounded-2xl bg-[#F2F0EC]/75 border border-black/5 flex flex-col gap-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#141414]">{entry.title}</span>
+                        <span className="text-xs font-bold text-[#141414]">{entry.chapterCompleted && '✓ Chapter · '}{entry.title}</span>
                         <div className="flex items-center gap-2 text-[11px] text-[#141414]/55">
                           {entry.hoursAdded > 0 && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white font-semibold text-[#141414]">

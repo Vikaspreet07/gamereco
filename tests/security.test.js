@@ -235,3 +235,48 @@ test('MFA TOTP setup, login enforcement, and logout-all session revocation work'
   });
   assert.equal(meAfter.status, 401);
 });
+
+test('User library and profile persist across logout and re-login', async () => {
+  const email = `lib-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
+  const { token } = await createVerifiedUser({ name: 'Library Tester', email });
+
+  // Add a game to user library
+  const addRes = await fetch(`${baseUrl}/api/journeys`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      title: "Assassin's Creed Valhalla",
+      status: 'playing',
+      hoursPlayed: 25,
+    }),
+  });
+  assert.equal(addRes.status, 201);
+
+  // Logout
+  await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  // Re-login with email & password
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'StrongPassword123!' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const loginData = await loginRes.json();
+
+  // Fetch user's library after login
+  const libRes = await fetch(`${baseUrl}/api/journeys`, {
+    headers: { Authorization: `Bearer ${loginData.token}` },
+  });
+  assert.equal(libRes.status, 200);
+  const libData = await libRes.json();
+  assert.equal(libData.isDemo, false);
+  assert.equal(libData.journeys.length, 1);
+  assert.equal(libData.journeys[0].title, "Assassin's Creed Valhalla");
+});
