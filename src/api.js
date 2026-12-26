@@ -55,6 +55,7 @@ async function apiFetch(path, options = {}) {
 }
 
 export const api = {
+  emailStatus: () => apiFetch('/api/auth/email-status', { cache: 'no-store' }),
   me: () => apiFetch('/api/auth/me'),
   updateProfile: (payload) =>
     apiFetch('/api/auth/profile', {

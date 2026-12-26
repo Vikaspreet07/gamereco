@@ -79,6 +79,10 @@ function consume(req, res, db, purpose) {
 }
 
 export function registerEmailOtp(app, { authRateLimit, completeSignup }) {
+  app.get('/api/auth/email-status', (req, res) => {
+    res.json({ configured: mailConfigured(), verificationRequired: true });
+  });
+
   app.post('/api/auth/signup', authRateLimit, async (req, res) => {
     const { name, password, email } = req.body || {};
     const cleanName = clampString(name, 80);

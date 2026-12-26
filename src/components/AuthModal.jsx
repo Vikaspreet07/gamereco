@@ -25,6 +25,18 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   const [otp, setOtp] = useState('');
   const [challenge, setChallenge] = useState(null);
   const [now, setNow] = useState(Date.now);
+  const [emailReady, setEmailReady] = useState(null);
+  const [check, setCheck] = useState(0);
+  const needsEmail = mode === 'signup' || mode === 'forgot';
+  useEffect(() => {
+    if (!needsEmail) return;
+    let active = true;
+    setEmailReady(null);
+    api.emailStatus().then(status => {
+      if (active) setEmailReady(status.configured === true && status.verificationRequired === true);
+    }).catch(() => { if (active) setEmailReady(false); });
+    return () => { active = false; };
+  }, [needsEmail, check]);
   const verifying = mode === 'verify' || mode === 'reset';
   const seconds = Math.max(0, Math.ceil(((challenge?.expiresAt || 0) - now) / 1000));
   const wait = Math.max(0, Math.ceil(((challenge?.resendAt || 0) - now) / 1000));
@@ -69,7 +81,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
   }
 
   async function perform(resend = false) {
-    if (busy) return;
+    if (busy || (needsEmail && !emailReady)) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -134,6 +146,25 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
         )}
         {error && <p role="alert" className="mt-4 text-sm text-red-800 rounded-xl p-3 bg-red-100">{error}</p>}
         {notice && <p role="status" className="mt-4 text-sm text-emerald-900 rounded-xl p-3 bg-emerald-100">{notice}</p>}
+        {needsEmail && !emailReady ? (
+          <div className="mt-5 text-center">
+            {emailReady === null ? <p role="status" className="text-sm">Checking email verification…</p> : (
+              <>
+                <div role="status" className="rounded-2xl bg-white px-5 py-5 text-sm">
+                  <MailCheck size={26} className="mx-auto mb-3 text-[#84520a]"/>
+                  <p className="font-bold">Email verification is temporarily unavailable</p>
+                  <p className="mt-2 text-zinc-600">{mode === 'signup'
+                    ? 'New accounts require a code sent to your inbox. Please try again later.'
+                    : 'We can’t send password reset codes right now. Please try again later.'}</p>
+                </div>
+                <button type="button" onClick={() => setCheck(n => n + 1)}
+                  className="mt-4 w-full rounded-full bg-[#121a28] text-white font-bold text-sm py-3">Try again</button>
+              </>
+            )}
+            <button type="button" onClick={() => change('login')}
+              className="mt-4 text-sm underline">Log in to an existing account</button>
+          </div>
+        ) : (
         <form onSubmit={e => { e.preventDefault(); perform(); }} className="mt-5">
           <fieldset disabled={busy} className="space-y-4 text-xs font-semibold">
             {mode === 'signup' && <label className="block">Player name
@@ -181,6 +212,7 @@ export default function AuthModal({ initialMode = 'login', onClose, onSuccess })
             </button>}
           </fieldset>
         </form>
+        )}
       </div>
     </dialog>
   );

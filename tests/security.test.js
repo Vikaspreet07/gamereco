@@ -406,3 +406,22 @@ test('Gmail HTTPS transport sends a MIME message to one destination and handles 
     }
   }
 });
+
+test('missing sender blocks signup and reset without creating an account or a session', async () => {
+  const saved = process.env.SMTP_USER;
+  delete process.env.SMTP_USER;
+  try {
+    const status = await fetch(baseUrl + '/api/auth/email-status');
+    assert.equal(status.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await status.json(), { configured: false, verificationRequired: true });
+    const email = 'disabled-' + crypto.randomUUID() + '@sec-test.local';
+    const signup = await post('signup', { email, name: 'Offline', password: 'TestPassword123' });
+    assert.equal(signup.status, 503);
+    assert.deepEqual(signup.headers.getSetCookie(), []);
+    assert.equal((await post('password-reset/request', { email })).status, 503);
+    assert.equal((await post('signup/verify', {email, otp:'000000'})).status, 400);
+    const db = readDb();
+    assert.ok(!db.pendingOtps[email] && !db.resetTokens[email]);
+    assert.ok(!db.users.some(u => u.email === email));
+  } finally { process.env.SMTP_USER = saved; }
+});

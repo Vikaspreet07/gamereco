@@ -52,7 +52,7 @@ const apiRateLimit = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 120, 
 
 app.use('/api', apiRateLimit);
 app.use('/api', (req, res, next) => {
-  if (/^\/(?:games\/|sagas\/guide$|health$|auth\/csrf$)/.test(req.path)) return next();
+  if (/^\/(?:games\/|sagas\/guide$|health$|auth\/(?:csrf|email-status)$)/.test(req.path)) return next();
   return databaseRequest(req, res, next);
 });
 
