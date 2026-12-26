@@ -118,10 +118,10 @@ export const api = {
       method: 'DELETE',
     }),
 
-  aiChat: (message) =>
+  aiChat: (message, contextId) =>
     apiFetch('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, contextId }),
     }),
 
   getSagas: () => apiFetch('/api/sagas'),

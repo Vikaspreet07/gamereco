@@ -1,21 +1,37 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, X, Send, Plus, Loader2, Bot } from 'lucide-react';
+import { Sparkles, X, Send, Plus, Loader2, Bot, LayoutGrid, Check } from 'lucide-react';
 import { api } from '../api';
 
-const QUICK_PROMPTS = [
-  'Summarize my vault',
-  'What should I play next?',
-  "Find Assassin's Creed",
+const TOPICS = [
+  ['Vault', 'Summarize my vault', 'What am I playing?', 'Show completed games', 'My backlog', 'Most played games', 'My average rating'],
+  ['Rank', 'My next rank', 'How do I earn XP?', 'My aura', 'Show all ranks', 'How do I reach SSS?'],
+  ['Activity', 'My last session', 'Show my notes', 'My reviews', 'What should I finish next?', 'How do I add a game?'],
+  ['Discover', 'What should I play next?', 'Recommend an RPG', 'Witcher play order', 'Show sagas', 'Find Portal 2'],
 ];
+const SHORTCUTS = [['Next rank', 'My next rank'], ['Play next', 'What should I play next?'], ['Stats', 'Summarize my vault']];
+
+function RichText({ text }) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2,-2)}</strong> : part
+  );
+}
 
 export default function AiAssistant({
   theme = 'light',
   isAuthenticated,
+  journeys = [],
   onRequireAuth,
   onQuickAddGame,
 }) {
   const isNight = theme === 'night';
   const [open, setOpen] = useState(false);
+  const [topicsOpen, setTopicsOpen] = useState(false);
+  const [contextId, setContextId] = useState(null);
+  const inputRef = useRef(null);
+  const hasGame = game => journeys.some(j =>
+    (game.steamAppId && Number(game.steamAppId) === Number(j.steamAppId)) ||
+    game.title.toLowerCase() === j.title.toLowerCase()
+  );
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [addingId, setAddingId] = useState(null);
@@ -23,7 +39,7 @@ export default function AiAssistant({
     {
       id: 'welcome-ai',
       role: 'assistant',
-      text: "Hey Gamer! I'm your **gamereco AI Assistant**. Ask me to summarize your vault, suggest what to play next, or search any game with its original photo.",
+      text: "Ask about your **rank**, pick a game or find where you left off. Try a question below or open **Topics** for more ideas.",
       suggestions: [],
     },
   ]);
@@ -36,9 +52,14 @@ export default function AiAssistant({
     }
   }, [messages, open]);
 
+  useEffect(() => {
+    if (open) inputRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
   async function sendMessage(text) {
     const trimmed = text.trim();
-    if (!trimmed || loading) return;
+    if (!trimmed || loading || addingId !== null) return;
+    setTopicsOpen(false);
 
     const userMsg = { id: `u-${Date.now()}`, role: 'user', text: trimmed };
     setMessages((prev) => [...prev, userMsg]);
@@ -46,7 +67,8 @@ export default function AiAssistant({
     setLoading(true);
 
     try {
-      const data = await api.aiChat(trimmed);
+      const data = await api.aiChat(trimmed, contextId);
+      setContextId(data.contextId || null);
       setMessages((prev) => [
         ...prev,
         {
@@ -72,6 +94,7 @@ export default function AiAssistant({
   }
 
   async function handleQuickAdd(game) {
+    if (addingId !== null || hasGame(game)) return;
     if (!isAuthenticated) {
       onRequireAuth();
       return;
@@ -94,6 +117,7 @@ export default function AiAssistant({
         progress: 0,
       });
       onQuickAddGame(created.journey);
+      setContextId(created.journey.id);
       setMessages((prev) => [
         ...prev,
         {
@@ -138,11 +162,13 @@ export default function AiAssistant({
 
       {/* AI Assistant Panel */}
       {open && (
-        <div
-          className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[390px] h-[520px] max-h-[80vh] z-50 rounded-[26px] border shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl ${
+        <section aria-label="GameReco assistant" onKeyDown={e => {
+          if (e.key === 'Escape') topicsOpen ? setTopicsOpen(false) : setOpen(false);
+        }}
+          className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[408px] h-[570px] max-h-[88dvh] z-50 rounded-[26px] border shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl ${
             isNight
               ? 'bg-[#17171B]/95 border-white/15 text-white'
-              : 'bg-[#F2F0EC]/98 border-black/10 text-[#141414]'
+              : 'bg-[#F2F0EC] border-black/10 text-[#141414]'
           }`}
         >
           {/* Header */}
@@ -158,12 +184,13 @@ export default function AiAssistant({
               <div>
                 <div className="text-xs font-extrabold tracking-tight">gamereco AI</div>
                 <div className={`text-[10px] ${isNight ? 'text-white/55' : 'text-[#141414]/55'}`}>
-                  Vault Guide &amp; Game Finder
+                  {isAuthenticated ? 'Your vault · Game finder' : 'Demo vault · Log in for your stats'}
                 </div>
               </div>
             </div>
             <button
               type="button"
+              aria-label="Close assistant"
               onClick={() => setOpen(false)}
               className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
                 isNight ? 'hover:bg-white/10 text-white/70' : 'hover:bg-black/5 text-[#141414]/70'
@@ -174,14 +201,14 @@ export default function AiAssistant({
           </div>
 
           {/* Messages */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div role="log" aria-label="Conversation" ref={scrollRef} hidden={topicsOpen} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
             {messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[88%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line ${
+                  className={`max-w-[94%] [overflow-wrap:anywhere] px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed whitespace-pre-line ${
                     msg.role === 'user'
                       ? 'bg-[#E5A035] text-[#141414] font-semibold rounded-br-sm'
                       : isNight
@@ -189,7 +216,7 @@ export default function AiAssistant({
                       : 'bg-white text-[#141414] border border-black/6 rounded-bl-sm shadow-xs'
                   }`}
                 >
-                  {msg.text.replace(/\*\*(.*?)\*\*/g, '$1')}
+                  {msg.role === 'assistant' ? <RichText text={msg.text}/> : msg.text}
                 </div>
 
                 {/* Game Suggestion Cards */}
@@ -219,15 +246,17 @@ export default function AiAssistant({
                             {g.genre || 'Game'}
                           </div>
                         </div>
-                        <button
+                        {hasGame(g) || (g.inVault && !isAuthenticated) ? (
+                          <span className="flex items-center gap-1 shrink-0 text-[11px] font-bold"><Check size={14}/> In vault</span>
+                        ) : <button
                           type="button"
                           onClick={() => handleQuickAdd(g)}
-                          disabled={addingId === (g.steamAppId || g.title)}
+                          disabled={addingId !== null || loading}
                           className="px-2.5 py-1.5 rounded-full bg-[#141414] text-white text-[10px] font-bold flex items-center gap-1 hover:bg-[#2a2a2a] transition cursor-pointer shrink-0"
                         >
                           <Plus className="w-3 h-3 text-[#E5A035]" />
                           <span>{addingId === (g.steamAppId || g.title) ? '...' : 'Add'}</span>
-                        </button>
+                        </button>}
                       </div>
                     ))}
                   </div>
@@ -242,20 +271,34 @@ export default function AiAssistant({
             )}
           </div>
 
-          {/* Quick Prompt Chips */}
-          <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {QUICK_PROMPTS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => sendMessage(q)}
-                className={`px-2.5 py-1 rounded-full text-[10px] font-semibold shrink-0 border transition cursor-pointer ${
-                  isNight
-                    ? 'bg-white/5 border-white/10 text-white/75 hover:text-white'
-                    : 'bg-white border-black/8 text-[#141414]/70 hover:text-[#141414]'
-                }`}
-              >
-                {q}
+          {topicsOpen && (
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
+              {TOPICS.map(([label, ...items]) => (
+                <div key={label} className="mt-4">
+                  <h3 className="text-xs font-extrabold mb-2">{label}</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {items.map(text => (
+                      <button key={text} type="button" disabled={loading || addingId !== null}
+                        onClick={() => sendMessage(text)}
+                        className={`rounded-xl text-xs px-3 py-2 text-left border cursor-pointer hover:border-[#E5A035] ${isNight ? 'bg-white/5 border-white/15' : 'border-black/10 bg-white'}`}>
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 pt-1">
+            <button type="button" className="flex items-center gap-1 bg-[#E5A035] text-[#141414] font-bold rounded-full px-2.5 py-1.5 text-[11px] cursor-pointer"
+              aria-expanded={topicsOpen} onClick={() => setTopicsOpen(!topicsOpen)}>
+              <LayoutGrid size={13}/>{topicsOpen ? 'Back to chat' : 'Topics'}
+            </button>
+            {!topicsOpen && SHORTCUTS.map(([label, text]) => (
+              <button key={label} type="button" disabled={loading || addingId !== null}
+                onClick={() => sendMessage(text)}
+                className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-full border cursor-pointer hover:border-[#E5A035] ${isNight ? 'border-white/15 bg-white/5' : 'border-black/10 bg-white'}`}>
+                {label}
               </button>
             ))}
           </div>
@@ -272,10 +315,13 @@ export default function AiAssistant({
           >
             <input
               type="text"
+              ref={inputRef}
+              aria-label="Ask about your games"
+              maxLength={500}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask AI or search a game..."
-              className={`flex-1 px-3.5 py-2 rounded-full text-xs border focus:outline-none focus:ring-2 focus:ring-[#E5A035] ${
+              placeholder="Ask a question or type Find + title"
+              className={`min-w-0 flex-1 px-3.5 py-2 rounded-full text-xs border focus:outline-none focus:ring-2 focus:ring-[#E5A035] ${
                 isNight
                   ? 'bg-[#0E0E10] border-white/15 text-white placeholder:text-white/40'
                   : 'bg-[#F2F0EC] border-black/10 text-[#141414]'
@@ -283,13 +329,14 @@ export default function AiAssistant({
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              aria-label="Send question"
+              disabled={loading || addingId !== null || !input.trim()}
               className="w-8 h-8 rounded-full bg-[#E5A035] text-[#141414] flex items-center justify-center hover:brightness-105 transition cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
           </form>
-        </div>
+        </section>
       )}
     </>
   );

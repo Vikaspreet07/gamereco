@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { readDb, writeDb, initDb, databaseRequest, SEED_JOURNEYS } from './db.js';
 import { DEFAULT_SAGAS } from './sagas.js';
 import { registerEmailOtp } from './emailOtp.js';
+import { answerAssistant } from './assistant.js';
 import {
   parseCookies,
   createRateLimiter,
@@ -518,44 +519,46 @@ async function fetchSteamAppDetails(appId) {
   };
 }
 
+async function searchSteam(q, limit = 8, detailCount = 5) {
+  const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`;
+  const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
+  if (!resp.ok) throw new Error('Steam search failed');
+  const data = await resp.json();
+  const items = (data.items || []).slice(0, limit);
+
+  return Promise.all(
+    items.map(async (item, idx) => {
+      if (idx < detailCount) {
+        try {
+          const details = await fetchSteamAppDetails(item.id);
+          if (details) return details;
+        } catch {
+          // fallback to basic item
+        }
+      }
+      return {
+        steamAppId: item.id,
+        title: item.name,
+        coverImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
+        heroImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
+        description: '',
+        developer: 'Steam Catalog',
+        genre: 'Game',
+        releaseDate: '',
+        platform: 'PC',
+        metacritic: item.metascore ? Number(item.metascore) : null,
+      };
+    })
+  );
+}
+
 app.get('/api/games/search', async (req, res) => {
   const q = clampString(req.query.q || '', 100);
   if (!q) {
     return res.json({ results: FALLBACK_CATALOG });
   }
   try {
-    const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`;
-    const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
-    if (!resp.ok) throw new Error('Steam search failed');
-    const data = await resp.json();
-    const items = (data.items || []).slice(0, 8);
-
-    const enriched = await Promise.all(
-      items.map(async (item, idx) => {
-        if (idx < 5) {
-          try {
-            const details = await fetchSteamAppDetails(item.id);
-            if (details) return details;
-          } catch {
-            // fallback to basic item
-          }
-        }
-        return {
-          steamAppId: item.id,
-          title: item.name,
-          coverImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
-          heroImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
-          description: '',
-          developer: 'Steam Catalog',
-          genre: 'Game',
-          releaseDate: '',
-          platform: 'PC',
-          metacritic: item.metascore ? Number(item.metascore) : null,
-        };
-      })
-    );
-
-    res.json({ results: enriched });
+    res.json({ results: await searchSteam(q) });
   } catch {
     const lower = q.toLowerCase();
     const filtered = FALLBACK_CATALOG.filter((g) => g.title.toLowerCase().includes(lower));
@@ -886,91 +889,21 @@ app.delete('/api/journeys/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// --- AI ASSISTANT ROUTE ---
-
+// --- VAULT ASSISTANT ---
 app.post('/api/ai/chat', aiRateLimit, async (req, res) => {
-  const prompt = clampString(req.body?.message || '', 500);
-  if (!prompt) {
-    return res.status(400).json({ error: 'Message is required.' });
-  }
-
+  const message = clampString(req.body?.message, 500);
+  if (!message) return res.status(400).json({ error: 'Message is required.' });
+  res.set('Cache-Control', 'no-store');
   const user = getAuthUser(req);
   const db = readDb();
-  const journeys = user
-    ? db.journeys.filter((j) => j.userId === user.id)
-    : SEED_JOURNEYS;
-
-  const playing = journeys.filter((j) => j.status === 'playing');
-  const played = journeys.filter((j) => j.status === 'played');
-  const upcoming = journeys.filter((j) => j.status === 'upcoming');
-  const totalHours = journeys.reduce((s, j) => s + (Number(j.hoursPlayed) || 0), 0);
-  const lower = prompt.toLowerCase();
-
-  const searchTrigger = /(?:find|search|look up|add|recommend.*like|about|play)\s+(.+)/i.exec(prompt);
-  if (lower.includes('summary') || lower.includes('stats') || lower.includes('vault') || lower.includes('progress')) {
-    const activeLine = playing.length
-      ? `You are currently playing **${playing.map((g) => `${g.title} (${g.progress}%)`).join(', ')}**.`
-      : `You don't have an active game right now.`;
-    return res.json({
-      reply: `Here is your **gamereco** vault pulse:\n\n• **Total Games:** ${journeys.length} (${playing.length} Playing · ${played.length} Played · ${upcoming.length} Upcoming)\n• **Total Hours:** ${totalHours} hrs logged\n• ${activeLine}\n\nWant me to suggest what to play next or search for a new title?`,
-      suggestions: [],
-    });
-  }
-
-  if (lower.includes('what should i play') || lower.includes('next') || lower.includes('recommend')) {
-    if (upcoming.length > 0) {
-      const pick = upcoming[0];
-      return res.json({
-        reply: `Based on your Upcoming queue, **${pick.title}** (${pick.developer || pick.genre}) is ready for you! ${pick.description || ''}\n\nYou can also click **+ Add Journey** to search for a brand-new adventure.`,
-        suggestions: [pick],
-      });
-    }
-    return res.json({
-      reply: `Your Upcoming queue is empty! Tell me a genre or title (e.g. *"Find Assassin's Creed"* or *"Find Cyberpunk"*), and I'll pull its original cover art and details for you.`,
-      suggestions: FALLBACK_CATALOG.slice(0, 2),
-    });
-  }
-
-  const matchedInVault = journeys.find((j) => lower.includes(j.title.toLowerCase().split(' ')[0]) && j.title.length > 3);
-  if (matchedInVault && (lower.includes('tip') || lower.includes('help') || lower.includes('how') || lower.includes('note'))) {
-    return res.json({
-      reply: `**${matchedInVault.title}** (${matchedInVault.status.toUpperCase()} · ${matchedInVault.hoursPlayed} hrs):\n\n• Focus on logging major story arcs & boss milestones in your **Journey Timeline** so you never lose track between sessions.\n• Current note: "${matchedInVault.personalNotes || 'No personal notes yet — open the game card to add your build or goal!'}"`,
-      suggestions: [],
-    });
-  }
-
-  const queryTerm = searchTrigger?.[1]?.replace(/[?.!]/g, '').trim() || prompt;
-  if (queryTerm.length >= 2) {
-    try {
-      const searchUrl = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(queryTerm)}&l=english&cc=US`;
-      const resp = await fetch(searchUrl, { signal: AbortSignal.timeout(5000) });
-      if (resp.ok) {
-        const data = await resp.json();
-        const items = (data.items || []).slice(0, 3);
-        if (items.length > 0) {
-          const suggestions = items.map((item) => ({
-            steamAppId: item.id,
-            title: item.name,
-            coverImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
-            heroImage: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.id}/header.jpg`,
-            genre: 'Steam Catalog',
-            metacritic: item.metascore ? Number(item.metascore) : null,
-          }));
-          return res.json({
-            reply: `I found **${suggestions.length}** matching titles for *"${queryTerm}"* with original cover art. Click **+ Quick Add** on any card below to add it to your **gamereco** vault:`,
-            suggestions,
-          });
-        }
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  return res.json({
-    reply: `I'm your **gamereco AI Assistant**! I can:\n• **Summarize your vault** (*"Summarize my vault"*)\n• **Pick your next game** (*"What should I play next?"*)\n• **Search any game** (*"Find Assassin's Creed"* or *"Search Elden Ring"*) and pull its original photo!`,
-    suggestions: [],
+  const result = await answerAssistant({
+    message, contextId: clampString(req.body?.contextId, 80),
+    journeys: user ? db.journeys.filter(j => j.userId === user.id) : SEED_JOURNEYS,
+    sagas: (user && db.userSagas?.[user.id]) || DEFAULT_SAGAS,
+    catalog: FALLBACK_CATALOG,
+    search: term => searchSteam(term, 3, 1),
   });
+  res.json(result);
 });
 
 app.use(express.static(DIST_DIR));

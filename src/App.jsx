@@ -715,6 +715,8 @@ export default function App() {
       )}
 
       <AiAssistant
+        key={user?.id || 'demo'}
+        journeys={journeys}
         theme={theme}
         isAuthenticated={Boolean(user)}
         onRequireAuth={() => setAuthModal('signup')}

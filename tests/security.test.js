@@ -193,6 +193,31 @@ test('Authorization prevents IDOR across user journeys and enforces RBAC on admi
   assert.equal(adminRes.status, 403);
 });
 
+test('assistant resolves a follow-up only within the signed-in player’s own games', async () => {
+  const account = await createVerifiedUser({name: 'Owner', email: crypto.randomUUID() + '@sec-test.local'});
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + account.token };
+  const created = await fetch(baseUrl + '/api/journeys', {
+    method: 'POST', headers, body: JSON.stringify({title: 'Lighthouse', personalNotes: 'Look for the blue flower'}),
+  });
+  assert.equal(created.status, 201);
+  const { journey } = await created.json();
+  const chat = async auth => {
+    const res = await fetch(baseUrl + '/api/ai/chat', {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({message: 'Show my notes for it', contextId: journey.id}),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    return res.json();
+  };
+  assert.match((await chat(headers)).reply, /blue flower/);
+  const other = await createVerifiedUser({name: 'Other', email: crypto.randomUUID() + '@sec-test.local'});
+  const result = await chat({...headers, Authorization:'Bearer ' + other.token});
+  assert.equal(result.contextId, null);
+  assert.doesNotMatch(JSON.stringify(result), /blue flower|Lighthouse/);
+  assert.doesNotMatch(JSON.stringify(await chat({'Content-Type':'application/json'})), /blue flower|Lighthouse/);
+});
+
 test('MFA TOTP setup, login enforcement, and logout-all session revocation work', async () => {
   const email = `mfa-${crypto.randomUUID().slice(0, 8)}@sec-test.local`;
   const { token } = await createVerifiedUser({ name: 'MFA User', email });
