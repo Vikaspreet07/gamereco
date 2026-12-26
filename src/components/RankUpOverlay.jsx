@@ -10,11 +10,17 @@ export default function RankUpOverlay({ fromRank, toRank, onClose }) {
   const reduced = useReducedMotion();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(true);
+  const [compact, setCompact] = useState(() => {
+    const network = globalThis.navigator?.connection;
+    return Boolean(network?.saveData || ['slow-2g', '2g', '3g'].includes(network?.effectiveType));
+  });
   const [failed, setFailed] = useState(false);
   const steps = rankSteps(fromRank, toRank);
   const promoted = steps.length > 0;
   const still = reduced || failed;
   const tier = still ? toRank : steps[index] || toRank;
+  const clip = promoted ? tier.promotion : tier.video;
+  const videoUrl = compact ? clip : clip.replace('/aetherion/', '/aetherion/hd/');
   const previous = still ? fromRank : steps[index - 1] || fromRank;
   const hasNext = !still && index + 1 < steps.length;
   const title = promoted
@@ -81,10 +87,10 @@ export default function RankUpOverlay({ fromRank, toRank, onClose }) {
               )}
             </>
           ) : (
-            <React.Fragment key={tier.rank}>
+            <React.Fragment key={videoUrl}>
               <video
                 ref={video}
-                src={promoted ? tier.promotion : tier.video}
+                src={videoUrl}
                 poster={(previous || tier).poster}
                 className="w-full h-full object-contain"
                 aria-label={promoted ? 'Congratulations! ' + title : title}
@@ -92,7 +98,7 @@ export default function RankUpOverlay({ fromRank, toRank, onClose }) {
                 onPlaying={() => setPaused(false)}
                 onPause={() => setPaused(true)}
                 onEnded={promoted ? advance : undefined}
-                onError={() => setFailed(true)}
+                onError={() => compact ? setFailed(true) : setCompact(true)}
               />
               {promoted && <RankCrystals videoRef={video} />}
             </React.Fragment>

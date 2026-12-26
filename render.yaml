@@ -9,10 +9,6 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: gamereco-db
-          property: connectionString
-
-databases:
-  - name: gamereco-db
-    plan: free
+        sync: false
+      - key: DATABASE_PROVIDER
+        value: supabase

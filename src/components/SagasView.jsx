@@ -12,6 +12,7 @@ import {
   Compass,
   X,
 } from 'lucide-react';
+import { OrbitLoader } from './VaultMotion';
 import { api } from '../api';
 
 export default function SagasView({
@@ -326,7 +327,7 @@ export default function SagasView({
 
         {/* Main Split: Left Saga Folders + Right Step-by-Step Checklist */}
         {loading ? (
-          <div className="py-16 text-center text-sm opacity-60">Loading journey folders...</div>
+          <OrbitLoader compact label="Loading journey folders" />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Folder List */}

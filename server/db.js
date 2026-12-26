@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import pg from 'pg';
+import { createPostgresStore } from './postgres.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -180,58 +180,22 @@ function pruneExpiredRecords(db) {
   }
 }
 
-// --- PostgreSQL Persistent Storage (when DATABASE_URL is configured) ---
-let pgPool = null;
-let memoryStore = null;
-let initPromise = null;
-
-function getPgPool() {
-  if (!process.env.DATABASE_URL) return null;
-  if (!pgPool) {
-    const isLocal = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
-    pgPool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: isLocal ? false : { rejectUnauthorized: false },
-      max: 5,
-    });
-  }
-  return pgPool;
+let store;
+function postgres() {
+  return store ??= createPostgresStore(process.env.DATABASE_URL, createInitialDb, normalizeDb);
 }
 
 export async function initDb() {
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
-    const pool = getPgPool();
-    if (!pool) return;
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS gamereco_store (
-        id TEXT PRIMARY KEY,
-        payload JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-    `);
-    const res = await pool.query('SELECT payload FROM gamereco_store WHERE id = $1', ['main']);
-    if (res.rows.length > 0 && res.rows[0].payload) {
-      memoryStore = normalizeDb(res.rows[0].payload);
-    } else {
-      memoryStore = createInitialDb();
-      await pool.query(
-        'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
-        ['main', JSON.stringify(memoryStore)]
-      );
-    }
-    console.log('gamereco connected to PostgreSQL persistent database');
-  })();
-  return initPromise;
+  if (process.env.DATABASE_URL) await postgres().init();
+}
+
+export function databaseRequest(req, res, next) {
+  if (!process.env.DATABASE_URL) return next();
+  return postgres().middleware(req, res, next);
 }
 
 export function readDb() {
-  if (process.env.DATABASE_URL) {
-    if (!memoryStore) {
-      memoryStore = createInitialDb();
-    }
-    return memoryStore;
-  }
+  if (process.env.DATABASE_URL) return postgres().read();
 
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -245,29 +209,9 @@ export function readDb() {
   return normalizeDb(JSON.parse(raw));
 }
 
-let pendingPgWrite = Promise.resolve();
-
 export function writeDb(db) {
   pruneExpiredRecords(db);
-
-  if (process.env.DATABASE_URL) {
-    memoryStore = db;
-    const pool = getPgPool();
-    if (pool) {
-      const snapshot = JSON.stringify(db);
-      pendingPgWrite = pendingPgWrite
-        .then(() =>
-          pool.query(
-            'INSERT INTO gamereco_store (id, payload) VALUES ($1, $2::jsonb) ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()',
-            ['main', snapshot]
-          )
-        )
-        .catch((err) => {
-          console.error('PostgreSQL write error:', err?.message);
-        });
-    }
-    return;
-  }
+  if (process.env.DATABASE_URL) return postgres().write(db);
 
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });

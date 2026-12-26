@@ -28,6 +28,7 @@ import SagasView from './components/SagasView';
 import ProfileModal from './components/ProfileModal';
 import RankUpOverlay from './components/RankUpOverlay';
 import GamerCharacter from './components/GamerCharacter';
+import { OrbitLoader, LensMenu } from './components/VaultMotion';
 import AiAssistant from './components/AiAssistant';
 
 const STATUS_ICON = {
@@ -253,7 +254,7 @@ export default function App() {
             <span>gamereco</span>
           </button>
 
-          <nav aria-label="Main navigation" className={'vault-nav ' + (isLightHeader ? 'bg-white border-black/10' : 'bg-white/5 border-white/15')}>
+          <LensMenu section={viewMode} filter={statusFilter}>
             {[
               ['welcome', 'Welcome', Compass],
               ['hero', 'Journeys', Gamepad2, 'all'],
@@ -278,21 +279,27 @@ export default function App() {
                 </button>
               );
             })}
-          </nav>
+          </LensMenu>
 
           {/* Top-Right Actions (Theme Toggle + Add Journey + Login / Sign up) */}
           <div className="vault-actions flex items-center gap-1 sm:gap-2">
             <button
               type="button"
-              onClick={toggleTheme}
+              className="theme-switch"
+              role="switch"
+              aria-label="Dark mode"
+              aria-checked={isNight}
               title={isNight ? 'Switch to Light Mode' : 'Switch to Night Mode'}
-              className={`w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-md border transition cursor-pointer ${
-                isLightHeader
-                  ? 'bg-white border-black/10 text-[#141414] hover:bg-black/5'
-                  : 'bg-black/35 border-white/20 text-white hover:bg-white/15'
-              }`}
+              onClick={toggleTheme}
             >
-              {isNight ? <Sun className="w-4 h-4 text-[#E5A035]" /> : <Moon className="w-4 h-4" />}
+              <span className="theme-switch-label" aria-hidden="true">
+                <span>Light Mode</span>
+                <span>Dark Mode</span>
+              </span>
+              <span className="theme-thumb" aria-hidden="true">
+                <Sun className="theme-sun" />
+                <Moon className="theme-moon" fill="currentColor" strokeWidth={0} />
+              </span>
             </button>
             <button
               type="button"
@@ -369,7 +376,7 @@ export default function App() {
         </header>
 
         {/* VIEW 1: WELCOME PAGE + GAMER WATCH */}
-        {viewMode === 'welcome' ? (
+        {loading ? <OrbitLoader /> : viewMode === 'welcome' ? (
           <WelcomeView
             theme={theme}
             journeys={journeys}
@@ -461,9 +468,7 @@ export default function App() {
 
             {/* Center Hero Headline (Frames 00:01 - 00:10) */}
             <div className="relative z-20 flex-1 flex flex-col items-center justify-center text-center px-6 max-w-4xl mx-auto">
-              {loading ? (
-                <div className="text-white/75 text-sm font-medium">Loading your vault...</div>
-              ) : activeJourney ? (
+              {activeJourney ? (
                 <>
                   <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-white leading-[1.03] drop-shadow-lg">
                     {activeJourney.title}

@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { readDb, writeDb, initDb, SEED_JOURNEYS } from './db.js';
+import { readDb, writeDb, initDb, databaseRequest, SEED_JOURNEYS } from './db.js';
 import { DEFAULT_SAGAS } from './sagas.js';
 import { validateRealEmail, sendOtpEmail } from './mailer.js';
 import {
@@ -50,15 +50,11 @@ const authRateLimit = createRateLimiter({
 const aiRateLimit = createRateLimiter({ windowMs: 10 * 60 * 1000, maxRequests: 30, name: 'ai' });
 const apiRateLimit = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 120, name: 'api' });
 
-app.use('/api', async (req, res, next) => {
-  try {
-    await initDb();
-    next();
-  } catch (err) {
-    next(err);
-  }
-});
 app.use('/api', apiRateLimit);
+app.use('/api', (req, res, next) => {
+  if (/^\/(?:games\/|sagas\/guide$|health$|auth\/csrf$)/.test(req.path)) return next();
+  return databaseRequest(req, res, next);
+});
 
 // Curated offline fallback in case Steam API is unreachable
 const FALLBACK_CATALOG = [
@@ -493,7 +489,7 @@ app.post('/api/auth/logout-all', requireAuth, (req, res) => {
 app.get('/api/health/db', (req, res) => {
   res.json({
     storage: process.env.DATABASE_URL ? 'postgresql' : 'local-json',
-    persistent: Boolean(process.env.DATABASE_URL) || !process.env.VERCEL,
+    persistent: Boolean(process.env.DATABASE_URL) || !(process.env.RENDER || process.env.VERCEL),
   });
 });
 
@@ -1165,7 +1161,7 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
       });
     })
     .catch((err) => {
-      console.error('Failed to initialize database:', err);
+      console.error('Database startup failed. Check the private schema, connection and TLS settings.', err?.code || '');
       process.exit(1);
     });
 }
