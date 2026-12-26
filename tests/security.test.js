@@ -1,12 +1,14 @@
-process.env.NODE_ENV = 'test';
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import app from '../server/index.js';
-import { generateTotpCode } from '../server/security.js';
-import { readDb, writeDb } from '../server/db.js';
+// Static imports run before module code. Set test mode before loading the
+// app, so it never opens a second listener or connects to a configured database.
+process.env.NODE_ENV = 'test';
+delete process.env.DATABASE_URL;
+const { default: app } = await import('../server/index.js');
+const { generateTotpCode } = await import('../server/security.js');
+const { readDb, writeDb } = await import('../server/db.js');
 
 let server;
 let baseUrl;
