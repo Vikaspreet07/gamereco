@@ -194,6 +194,11 @@ export function databaseRequest(req, res, next) {
   return postgres().middleware(req, res, next);
 }
 
+// A code must be redeemable before an email can leave the server.
+export async function flushDb() {
+  if (process.env.DATABASE_URL) await postgres().flush();
+}
+
 export function readDb() {
   if (process.env.DATABASE_URL) return postgres().read();
 

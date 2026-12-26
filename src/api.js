@@ -47,7 +47,9 @@ async function apiFetch(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const error = new Error(data.error || `Request failed (${res.status})`);
+    error.retryAfter = data.retryAfter;
+    throw error;
   }
   return data;
 }
@@ -69,15 +71,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, email, password }),
     }),
-  signupVerify: (email, otp) =>
+  signupVerify: (email, otp, challengeId) =>
     apiFetch('/api/auth/signup/verify', {
       method: 'POST',
-      body: JSON.stringify({ email, otp }),
+      body: JSON.stringify({ email, otp, challengeId }),
     }),
-  signupResend: (email) =>
+  signupResend: (email, challengeId) =>
     apiFetch('/api/auth/signup/resend', {
       method: 'POST',
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, challengeId }),
+    }),
+  requestReset: (email) =>
+    apiFetch('/api/auth/password-reset/request', {
+      method: 'POST', body: JSON.stringify({ email }),
+    }),
+  confirmReset: (email, otp, challengeId, newPassword) =>
+    apiFetch('/api/auth/password-reset/confirm', {
+      method: 'POST', body: JSON.stringify({ email, otp, challengeId, newPassword }),
     }),
   logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
 

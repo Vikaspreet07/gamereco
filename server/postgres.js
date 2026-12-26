@@ -59,6 +59,18 @@ export function createPostgresStore(url, initial, normalize, Pool = pg.Pool) {
     return request;
   }
 
+  async function flush() {
+    const state = current();
+    if (!state.dirty) return;
+    const result = await pool.query(
+      "UPDATE " + table + " SET payload=$1::jsonb, updated_at=now() WHERE id='main' AND xmin::text=$2 RETURNING id, xmin::text AS version",
+      [JSON.stringify(state.db), state.version]
+    );
+    if (result.rows.length !== 1) throw Object.assign(new Error('Concurrent edit'), { conflict: true });
+    state.version = result.rows[0].version;
+    state.dirty = false;
+  }
+
   async function middleware(req, res, next) {
     let row;
     try {
@@ -73,7 +85,7 @@ export function createPostgresStore(url, initial, normalize, Pool = pg.Pool) {
     } catch {
       return res.status(503).json({ error: 'Database unavailable. Please try again.' });
     }
-    const state = { db: normalize(row.payload), dirty: false };
+    const state = { db: normalize(row.payload), version: row.version, dirty: false };
     const send = res.json.bind(res);
     // Every API mutation finishes with res.json. Persist first, including
     // failed-attempt counters, and never acknowledge an unsuccessful write.
@@ -81,14 +93,10 @@ export function createPostgresStore(url, initial, normalize, Pool = pg.Pool) {
       if (!state.dirty || res.statusCode >= 500) return send(body);
       let status;
       try {
-        const result = await pool.query(
-          "UPDATE " + table + " SET payload=$1::jsonb, updated_at=now() WHERE id='main' AND xmin::text=$2 RETURNING id",
-          [JSON.stringify(state.db), row.version]
-        );
-        if (result.rows.length === 1) return send(body);
-        status = 409;
-      } catch {
-        status = 503;
+        await context.run(state, flush);
+        return send(body);
+      } catch (error) {
+        status = error.conflict ? 409 : 503;
       }
       res.removeHeader('Set-Cookie');
       res.status(status);
@@ -98,7 +106,7 @@ export function createPostgresStore(url, initial, normalize, Pool = pg.Pool) {
   }
 
   return {
-    init, middleware,
+    init, middleware, flush,
     read: () => current().db,
     write(db) { Object.assign(current(), { db, dirty: true }); },
     close: () => pool.end(),

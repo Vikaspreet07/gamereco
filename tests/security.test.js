@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 // app, so it never opens a second listener or connects to a configured database.
 process.env.NODE_ENV = 'test';
 delete process.env.DATABASE_URL;
+const { installMailbox } = await import('./testMailbox.js');
+const mailbox = installMailbox();
 const { default: app } = await import('../server/index.js');
 const { generateTotpCode } = await import('../server/security.js');
 const { readDb, writeDb } = await import('../server/db.js');
@@ -13,18 +15,20 @@ const { readDb, writeDb } = await import('../server/db.js');
 let server;
 let baseUrl;
 
-/**
- * Helper to create a test user via direct signup (real-email validation + 6+ char password).
- */
-async function createVerifiedUser({ name, email, password = 'StrongPassword123!' }) {
-  const signup = await fetch(`${baseUrl}/api/auth/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password }),
+function post(path, body) {
+  return fetch(baseUrl + '/api/auth/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  assert.equal(signup.status, 201);
-  const data = await signup.json();
-  return { ...data, setCookies: signup.headers.getSetCookie() };
+}
+
+async function createVerifiedUser({ name, email, password = 'StrongPassword123!' }) {
+  const signup = await post('signup', { name, email, password });
+  assert.equal(signup.status, 202);
+  const { challengeId } = await signup.json();
+  const verify = await post('signup/verify', { email, challengeId, otp: mailbox.outbox.get(email).code });
+  assert.equal(verify.status, 201);
+  const data = await verify.json();
+  return { ...data, setCookies: verify.headers.getSetCookie() };
 }
 
 test.before(async () => {
@@ -39,6 +43,7 @@ test.before(async () => {
 });
 
 test.after(async () => {
+  mailbox.restore();
   const db = readDb();
   db.users = db.users.filter((u) => !u.email.endsWith('@sec-test.local'));
   const validUserIds = new Set(db.users.map((u) => u.id));
@@ -281,4 +286,123 @@ test('User library and profile persist across logout and re-login', async () => 
   assert.equal(libData.isDemo, false);
   assert.equal(libData.journeys.length, 1);
   assert.equal(libData.journeys[0].title, "Assassin's Creed Valhalla");
+});
+
+test('signup waits for inbox verification and rejects stale, expired, reused, and incorrect codes', async () => {
+  const email = 'otp-' + crypto.randomUUID() + '@sec-test.local';
+  const password = 'LocalTesting123!';
+  const request = await post('signup', { email, name: 'Tester', password });
+  assert.equal(request.status, 202);
+  assert.equal(request.headers.getSetCookie().length, 0);
+  const data = await request.json();
+  assert.deepEqual(Object.keys(data).sort(), ['challengeId', 'expiresIn', 'resendAfter']);
+  const first = { email, challengeId:data.challengeId, otp:mailbox.outbox.get(email).code };
+  assert.equal((await post('login', { email, password })).status, 401);
+  assert.equal((await post('signup/resend', first)).status, 429);
+  const db = readDb();
+  assert.equal(db.users.some(u => u.email === email), false);
+  assert.ok(!JSON.stringify(db.pendingOtps[email]).includes(first.challengeId));
+  db.pendingOtps[email].sentAt -= 61000;
+  writeDb(db);
+  const next = await post('signup/resend', first);
+  assert.equal(next.status, 202);
+  const second = { email, challengeId:(await next.json()).challengeId, otp:mailbox.outbox.get(email).code };
+  assert.equal((await post('signup/verify', first)).status, 400);
+  assert.equal((await post('signup/verify', { ...second, otp:'123' })).status, 400);
+  const wrong = second.otp === '123456' ? '000000' : '123456';
+  for(let i=0; i<5; i++) {
+    assert.equal((await post('signup/verify', { ...second, otp:wrong })).status, i === 4 ? 429 : 400);
+  }
+  assert.equal((await post('signup/verify', second)).status, 400);
+  const saved = readDb();
+  saved.pendingOtps[email].sentAt -= 61000;
+  writeDb(saved);
+  const third = await post('signup/resend', second);
+  const valid = { email, challengeId:(await third.json()).challengeId, otp:mailbox.outbox.get(email).code };
+  assert.equal((await post('signup/verify', valid)).status, 201);
+  assert.equal((await post('signup/verify', valid)).status, 400);
+  const reset = await post('password-reset/request', { email });
+  const expired = { email, challengeId:(await reset.json()).challengeId, otp:mailbox.outbox.get(email).code, newPassword:password };
+  const after = readDb();
+  after.resetTokens[email].expiresAt = Date.now() - 100;
+  writeDb(after);
+  assert.equal((await post('password-reset/confirm', expired)).status, 400);
+});
+
+test('password reset is single use, revokes existing sessions and keeps the same library', async () => {
+  const email = 'reset-' + crypto.randomUUID() + '@sec-test.local';
+  const password = 'LongOldPassword!';
+  const {token, user} = await createVerifiedUser({name:'Sample', email, password});
+  const unknown = await post('password-reset/request', {email:'missing@sec-test.local'});
+  assert.equal(unknown.status, 202);
+  assert.equal(mailbox.outbox.has('missing@sec-test.local'), false);
+  const request = await post('password-reset/request', {email});
+  assert.equal(request.status, 202);
+  const {challengeId} = await request.json();
+  const message = mailbox.outbox.get(email);
+  assert.match(message.subject, /Reset/);
+  const confirm = { email, challengeId, otp:message.code, newPassword:'NewLocalPassword!' };
+  assert.equal((await post('signup/verify', confirm)).status, 400);
+  assert.equal((await post('password-reset/confirm', confirm)).status, 200);
+  assert.equal((await post('password-reset/confirm', confirm)).status, 400);
+  const me = await fetch(baseUrl + '/api/auth/me', {headers:{Authorization:'Bearer ' + token}});
+  assert.equal(me.status, 401);
+  assert.equal((await post('login', {email,password})).status, 401);
+  const login = await post('login', {email,password:confirm.newPassword});
+  assert.equal((await login.json()).user.id, user.id);
+});
+
+test('no account or preview link on provider failure or missing credentials', async () => {
+  const email = 'fail-' + crypto.randomUUID() + '@sec-test.local';
+  const body = {email, name:'Sample',password:'LongOldPassword!'};
+  const result = await post('signup',body);
+  assert.equal(result.status, 503);
+  assert.deepEqual(Object.keys(await result.json()), ['error']);
+  assert.equal(readDb().users.some(user=>user.email===email), false);
+  delete process.env.SMTP_PASS;
+  try {
+    assert.equal((await post('signup',body)).status, 503);
+  } finally { process.env.SMTP_PASS='mock-only'; }
+});
+
+test('Gmail HTTPS transport sends a MIME message to one destination and handles provider refusal', async () => {
+  const {sendOtpEmail} = await import('../server/mailer.js');
+  const fetchOriginal = globalThis.fetch;
+  const original = {
+    MAIL_TRANSPORT: process.env.MAIL_TRANSPORT, GMAIL_CLIENT_ID: process.env.GMAIL_CLIENT_ID,
+    GMAIL_CLIENT_SECRET: process.env.GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN: process.env.GMAIL_REFRESH_TOKEN,
+  };
+  Object.assign(process.env, {
+    MAIL_TRANSPORT: 'gmail-api', GMAIL_CLIENT_ID:'test-client', GMAIL_CLIENT_SECRET:'test-secret',
+    GMAIL_REFRESH_TOKEN:'test-refresh',
+  });
+  const requests = [];
+  let refuse = false;
+  globalThis.fetch = async (url, options) => {
+    requests.push({url, options});
+    if (url === 'https://oauth2.googleapis.com/token') {
+      assert.equal(options.body.get('grant_type'), 'refresh_token');
+      return Response.json({access_token:'fake-access'});
+    }
+    assert.equal(url,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    assert.equal(options.headers.Authorization,'Bearer fake-access');
+    return refuse ? new Response('',{status:403}) : Response.json({id:'test-id'});
+  };
+  try {
+    const params = {toEmail:'mailbox@sec-test.local',purpose:'reset',otpCode:'001234'};
+    await sendOtpEmail(params);
+    assert.equal(requests.length,2);
+    const mime = Buffer.from(JSON.parse(requests[1].options.body).raw,'base64url').toString();
+    assert.match(mime,/To: mailbox@sec-test\.local/);
+    assert.match(mime,/001234/);
+    assert.doesNotMatch(mime,/test-secret|fake-access|test-refresh/);
+    refuse = true;
+    await assert.rejects(sendOtpEmail(params),/Gmail rejected/);
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    for (const [key,value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

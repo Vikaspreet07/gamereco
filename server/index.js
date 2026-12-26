@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { readDb, writeDb, initDb, databaseRequest, SEED_JOURNEYS } from './db.js';
 import { DEFAULT_SAGAS } from './sagas.js';
-import { validateRealEmail, sendOtpEmail } from './mailer.js';
+import { registerEmailOtp } from './emailOtp.js';
 import {
   parseCookies,
   createRateLimiter,
@@ -264,143 +264,31 @@ app.get('/api/auth/csrf', (req, res) => {
   res.json({ csrfToken });
 });
 
-app.post('/api/auth/signup', authRateLimit, async (req, res) => {
-  const { name, email, password } = req.body || {};
-  const cleanName = clampString(name, 80);
-
-  if (!cleanName || !password || String(password).length < 6 || String(password).length > 128) {
-    return res.status(400).json({ error: 'Name, valid email, and password (minimum 6 characters) are required.' });
-  }
-
-  const emailCheck = await validateRealEmail(email);
-  if (!emailCheck.valid) {
-    return res.status(400).json({ error: emailCheck.reason });
-  }
-  const normalizedEmail = emailCheck.email;
-
-  const db = readDb();
-  if (db.users.some((u) => u.email === normalizedEmail)) {
-    return res.status(409).json({ error: 'An account with this email already exists.' });
-  }
-
-  const user = {
-    id: `user-${crypto.randomUUID()}`,
-    name: cleanName,
-    email: normalizedEmail,
-    role: 'user',
-    mfaEnabled: false,
-    mfaSecret: null,
-    failedLoginAttempts: 0,
-    lockedUntil: null,
-    passwordHash: bcrypt.hashSync(String(password), 12),
-    createdAt: new Date().toISOString(),
-  };
-
-  const token = crypto.randomBytes(32).toString('hex');
-  db.users.push(user);
-  db.sessions[token] = createSessionRecord(user, false);
-  writeDb(db);
-
-  setSessionCookie(req, res, token);
-  ensureCsrfCookie(req, res);
-  logSecurityEvent('AUTH_SIGNUP', { userId: user.id, ip: req.ip });
-  res.status(201).json({ token, user: sanitizeUser(user) });
+app.use('/api/auth', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
 });
 
-app.post('/api/auth/signup/verify', authRateLimit, (req, res) => {
-  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
-  const otp = String(req.body?.otp || '').trim();
-  if (!normalizedEmail || !/^\d{6}$/.test(otp)) {
-    return res.status(400).json({ error: 'Email and 6-digit OTP code are required.' });
-  }
-
-  const db = readDb();
-  const pending = db.pendingOtps[normalizedEmail];
-  if (!pending || Date.now() > pending.expiresAt) {
-    delete db.pendingOtps[normalizedEmail];
+registerEmailOtp(app, {
+  authRateLimit,
+  completeSignup(req, res, db, email, record) {
+    const now = new Date().toISOString();
+    const user = {
+      id: 'user-' + crypto.randomUUID(),
+      name: record.name,
+      email, passwordHash: record.passwordHash,
+      emailVerifiedAt: now, createdAt: now, role: 'user',
+      mfaEnabled: false, mfaSecret: null, failedLoginAttempts: 0, lockedUntil: null,
+    };
+    const token = crypto.randomBytes(32).toString('hex');
+    db.users.push(user);
+    db.sessions[token] = createSessionRecord(user, false);
     writeDb(db);
-    return res.status(400).json({ error: 'OTP expired or not found. Please sign up again.' });
-  }
-
-  if (pending.attempts >= 5) {
-    delete db.pendingOtps[normalizedEmail];
-    writeDb(db);
-    return res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new code.' });
-  }
-
-  const providedHash = crypto.createHash('sha256').update(otp).digest('hex');
-  if (!crypto.timingSafeEqual(Buffer.from(providedHash), Buffer.from(pending.otpHash))) {
-    db.pendingOtps[normalizedEmail].attempts += 1;
-    writeDb(db);
-    logSecurityEvent('AUTH_OTP_FAILED', { email: normalizedEmail, ip: req.ip });
-    return res.status(400).json({ error: 'Invalid 6-digit OTP code.' });
-  }
-
-  if (db.users.some((u) => u.email === normalizedEmail)) {
-    delete db.pendingOtps[normalizedEmail];
-    writeDb(db);
-    return res.status(400).json({ error: 'Invalid or expired OTP code.' });
-  }
-
-  const user = {
-    id: `user-${crypto.randomUUID()}`,
-    name: pending.name,
-    email: normalizedEmail,
-    emailVerified: true,
-    role: 'user',
-    mfaEnabled: false,
-    mfaSecret: null,
-    failedLoginAttempts: 0,
-    lockedUntil: null,
-    passwordHash: pending.passwordHash,
-    createdAt: new Date().toISOString(),
-  };
-
-  delete db.pendingOtps[normalizedEmail];
-  const token = crypto.randomBytes(32).toString('hex');
-  db.users.push(user);
-  db.sessions[token] = createSessionRecord(user, false);
-  writeDb(db);
-
-  setSessionCookie(req, res, token);
-  ensureCsrfCookie(req, res);
-  logSecurityEvent('AUTH_SIGNUP_VERIFIED', { userId: user.id, ip: req.ip });
-  res.status(201).json({ token, user: sanitizeUser(user) });
-});
-
-app.post('/api/auth/signup/resend', authRateLimit, async (req, res) => {
-  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
-  const db = readDb();
-  const pending = db.pendingOtps[normalizedEmail];
-  if (!pending) {
-    return res.status(400).json({ error: 'No pending verification found for this email.' });
-  }
-
-  const otpCode = String(crypto.randomInt(100000, 1000000));
-  const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
-
-  let mailResult;
-  try {
-    mailResult = await sendOtpEmail({ toEmail: normalizedEmail, name: pending.name, otpCode });
-    if (!mailResult.sent) {
-      return res.status(503).json({ error: mailResult.error });
-    }
-  } catch {
-    return res.status(502).json({ error: 'Failed to resend verification email.' });
-  }
-
-  db.pendingOtps[normalizedEmail].otpHash = otpHash;
-  db.pendingOtps[normalizedEmail].expiresAt = Date.now() + 10 * 60 * 1000;
-  db.pendingOtps[normalizedEmail].attempts = 0;
-  writeDb(db);
-
-  res.json({
-    ok: true,
-    previewUrl: mailResult.previewUrl || undefined,
-    message: mailResult.previewUrl
-      ? `A new OTP email is ready — open the preview link below.`
-      : `A new 6-digit OTP has been sent to ${normalizedEmail}.`,
-  });
+    setSessionCookie(req, res, token);
+    ensureCsrfCookie(req, res);
+    logSecurityEvent('AUTH_SIGNUP_VERIFIED', { userId: user.id, ip: req.ip });
+    return res.status(201).json({ token, user: sanitizeUser(user) });
+  },
 });
 
 app.post('/api/auth/login', authRateLimit, (req, res) => {
@@ -571,58 +459,6 @@ app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
   writeDb(db);
   logSecurityEvent('MFA_DISABLED', { userId: req.auth.user.id, ip: req.ip });
   res.json({ ok: true, mfaEnabled: false });
-});
-
-// --- PASSWORD RESET FLOW ---
-
-app.post('/api/auth/password-reset/request', authRateLimit, (req, res) => {
-  const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
-  const db = readDb();
-  const user = db.users.find((u) => u.email === normalizedEmail);
-  if (user) {
-    const rawToken = crypto.randomBytes(24).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    db.resetTokens[tokenHash] = {
-      userId: user.id,
-      expiresAt: Date.now() + 15 * 60 * 1000,
-    };
-    writeDb(db);
-    logSecurityEvent('PASSWORD_RESET_REQUESTED', { userId: user.id, ip: req.ip });
-  }
-  // Always return generic response to prevent account enumeration
-  res.json({ ok: true, message: 'If that email exists, a reset instruction has been issued.' });
-});
-
-app.post('/api/auth/password-reset/confirm', authRateLimit, (req, res) => {
-  const { token, newPassword } = req.body || {};
-  if (!token || !newPassword || String(newPassword).length < 6 || String(newPassword).length > 128) {
-    return res.status(400).json({ error: 'Valid reset token and password (6+ chars) are required.' });
-  }
-  const tokenHash = crypto.createHash('sha256').update(String(token)).digest('hex');
-  const db = readDb();
-  const record = db.resetTokens[tokenHash];
-  if (!record || Date.now() > record.expiresAt) {
-    return res.status(400).json({ error: 'Reset token is invalid or expired.' });
-  }
-
-  const userIdx = db.users.findIndex((u) => u.id === record.userId);
-  if (userIdx === -1) {
-    return res.status(400).json({ error: 'Reset token is invalid.' });
-  }
-
-  db.users[userIdx].passwordHash = bcrypt.hashSync(String(newPassword), 12);
-  db.users[userIdx].failedLoginAttempts = 0;
-  db.users[userIdx].lockedUntil = null;
-  delete db.resetTokens[tokenHash];
-
-  // Revoke all active sessions on password reset
-  for (const [tok, sess] of Object.entries(db.sessions)) {
-    const sessUserId = typeof sess === 'string' ? sess : sess?.userId;
-    if (sessUserId === record.userId) delete db.sessions[tok];
-  }
-  writeDb(db);
-  logSecurityEvent('PASSWORD_RESET_COMPLETED', { userId: record.userId, ip: req.ip });
-  res.json({ ok: true });
 });
 
 // --- ADMIN SECURITY AUDIT ROUTE (RBAC + MFA REQUIRED) ---
